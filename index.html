@@ -76,6 +76,9 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .trk .ic{flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:13px}
 .trk.playing .ic{background:var(--acc2);color:#fff}
 .trk .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:15px}
+.trk .pl{background:none;border:0;color:var(--mute);font-size:18px;width:36px;height:36px;cursor:pointer}
+.plchk{display:flex;gap:10px;align-items:center;padding:10px 4px;font-weight:700;border-bottom:1px solid var(--line)}
+.tin{font:inherit;font-size:16px;width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);margin-top:6px}
 .trk .x{background:none;border:0;color:var(--mute);font-size:20px;width:36px;height:36px;cursor:pointer}
 .wavebox{margin-top:14px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}
 .wavebox .nm{font-weight:800;margin-bottom:8px;overflow-wrap:anywhere}
@@ -99,7 +102,20 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 .sheet h3{margin:0 0 4px;font-size:22px;font-weight:800}
 .sheet .sub{color:var(--mute);font-size:14px;margin:0 0 6px}
 .targets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-#stage{position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none}
+#stage{position:fixed;left:0;top:0;width:64px;height:64px;overflow:hidden;opacity:.01;pointer-events:none;z-index:-1}
+#stage video{width:64px;height:64px}
+.trk{flex-wrap:wrap}
+.seek{flex:1 1 100%;display:flex;align-items:center;gap:10px;padding:0 6px 4px}
+.seek input{flex:1 1 auto;accent-color:var(--acc2)}
+.seek span{font-size:13px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.strip .pc.ghost{opacity:.35}
+.listen{margin-top:14px}
+.mt{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mt .btn{flex-direction:column;gap:0;line-height:1.2;align-items:flex-start}
+.mt small{font-weight:500;font-size:11px;opacity:.8;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mtl{font-weight:700;font-size:15px;margin-top:14px}
+#pieceVols .field{margin-top:8px}
+#pieceVols .pvh{font-weight:800;font-size:15px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
 @media (max-width:600px){.btns .btn{flex:1 1 auto}}
 </style>
 </head>
@@ -138,7 +154,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 
 <section class="panel">
 <h2><b>3</b>Звук кусочков</h2>
-<p class="hint" style="margin-top:0">Нажми на кусочек: там ползунок громкости и копирование его звука на другой кусочек.</p>
+<p class="hint" style="margin-top:0">Нажми на кусочек: там прослушивание, громкость, копирование звука на другой кусочек и перестановка местами. Кусочки внутри ролика можно и перетащить: подержи палец и тащи.</p>
 <div id="pieces" class="outs"><div class="empty">Появится после выбора видео</div></div>
 </section>
 
@@ -150,13 +166,17 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <label class="btn">Загрузить библиотеку<input type="file" id="loadLib" accept=".zip,application/zip" hidden></label>
 </div>
 <div class="banner" id="libBanner" hidden><p>Сохранить библиотеку в файл, чтобы треки не пропали?</p><button class="btn primary sm" id="bannerSave">Сохранить</button><button class="btn sm" id="bannerLater">Потом</button></div>
+<div id="musBox" hidden><div class="mtl">Музыка для ролика</div><div class="mt" id="musT"></div><p class="hint" id="musHint"></p></div>
+<div class="mtl">Плейлисты</div><div class="mt" id="plBar"></div><div class="btns" id="plTools" style="margin-top:8px" hidden><button class="btn sm" id="plRen">Переименовать</button><button class="btn sm" id="plDel">Удалить плейлист</button></div>
 <ul class="lib" id="lib"></ul>
 <div class="empty" id="libEmpty">Библиотека пуста. Добавь треки один раз, они останутся здесь.</div>
+<p class="hint" id="libHint" hidden>▶ слушать трек, ползунок под ним перематывает. «Выбрать» показывает волну трека с окном длиной в ролик.</p>
 <div class="wavebox" id="waveBox" hidden>
 <div class="nm" id="waveName"></div>
 <canvas id="wave"></canvas>
 <div class="wrow"><button class="btn sm" id="playWin">▶ Прослушать кусок</button><span id="winInfo"></span></div>
 <div class="field"><div class="lab">Громкость музыки <span id="mvVal">80%</span></div><input type="range" id="mv" min="0" max="100" value="80"></div>
+<div id="pieceVols"></div>
 <p class="hint">Двигай подсвеченное окно по волне: в ролик попадёт то, что внутри.</p>
 </div>
 </section>
@@ -185,8 +205,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const fmt=s=>(Math.round(s*10)/10).toFixed(1).replace('.',',')+' с';
 const once=(el,ev,ms=8000)=>new Promise(r=>{let done=false;const f=()=>{if(!done){done=true;el.removeEventListener(ev,f);r()}};el.addEventListener(ev,f);setTimeout(f,ms)});
 
-let files={},seq=0,rows=[],mode='half',TR=0.5,cfg={};
-let tracks=[],chosenId=null,chosenBuf=null,musicStart=0,musicVol=80;
+let files={},seq=0,rows=[],mode='half',TR=0.5,cfg={},ord={};
+let tracks=[],chosenId=null,chosenBuf=null,musicStart=0,musicVol=80,mus={},musAll={id:null,start:0,vol:80},musT='all',bufs={};
 let results=[],audioBufs={},ac=null,dl=null;
 const MUSIC_FADE=1;
 
@@ -204,14 +224,19 @@ async function addFiles(list,replace){
   for(const id of ids){await probe(files[id]);renderRows()}
   renderPieces();
 }
+function frameReady(v){return new Promise(r=>{let d=false;const go=()=>{if(!d){d=true;r()}};if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(go);setTimeout(go,v.requestVideoFrameCallback?700:300)})}
+function isDark(c){try{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let s=0,n=0;for(let i=0;i<d.length;i+=4*29){s+=d[i]+d[i+1]+d[i+2];n++}return s/(n*3)<8}catch(e){return false}}
 async function probe(f){
-  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';v.src=f.url;
-  $('#stage').appendChild(v);
+  const v=document.createElement('video');v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.preload='auto';v.src=f.url;
+  $('#stage').appendChild(v);try{v.load()}catch(e){}
   await once(v,'loadedmetadata');f.dur=isFinite(v.duration)?v.duration:0;
-  try{v.currentTime=Math.min(.4,f.dur/2);await once(v,'seeked',4000);
-    const c=document.createElement('canvas'),w=180,h=Math.round(w*(v.videoHeight||16)/(v.videoWidth||9));c.width=w;c.height=h;
-    c.getContext('2d').drawImage(v,0,0,w,h);f.thumb=c.toDataURL('image/jpeg',.7)}catch(e){}
-  v.remove();
+  try{await v.play()}catch(e){}v.pause();
+  const w=180,h=Math.round(w*(v.videoHeight||16)/(v.videoWidth||9));
+  for(const t of [.5,1.5,f.dur*.3,f.dur*.5]){if(!(t<f.dur))continue;
+    try{v.currentTime=t;await once(v,'seeked',4000);await frameReady(v);
+      const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(v,0,0,w,h);
+      f.thumb=c.toDataURL('image/jpeg',.7);if(!isDark(c))break}catch(e){}}
+  v.removeAttribute('src');try{v.load()}catch(e){}v.remove();
 }
 function renderRows(){
   const box=$('#rows');
@@ -234,52 +259,127 @@ document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=()=>{mode=r.
 $('#tr').oninput=e=>{TR=+e.target.value;$('#trVal').textContent=fmt(TR)};
 
 function outputsOf(r){
-  if(mode==='full')return[r.map((id,i)=>({fid:id,start:0,len:files[id].dur,key:id+':0',label:String(i+1),part:0}))];
-  return[1,2].map(p=>r.map((id,i)=>{const h=files[id].dur/2;return{fid:id,start:p===1?0:h,len:h,key:id+':'+p,label:(i+1)+(p===1?'а':'б'),part:p}}));
+  const base=mode==='full'?[r.map((id,i)=>({fid:id,start:0,len:files[id].dur,key:id+':0',label:String(i+1),part:0,bi:i}))]
+    :[1,2].map(p=>r.map((id,i)=>{const h=files[id].dur/2;return{fid:id,start:p===1?0:h,len:h,key:id+':'+p,label:(i+1)+(p===1?'а':'б'),part:p,bi:i}}));
+  return base.map((o,oi)=>{const k=r.join(',')+'#'+mode+oi,ix=ord[k];o.forEach(p=>p.ok=k);
+    return ix&&ix.length===o.length?ix.map(i=>o[i]):o});
 }
-const C=k=>cfg[k]||(cfg[k]={vol:100,from:null});
+function swapPieces(ri,a,b){const o=outputsOf(rows[ri]).find(o=>o.some(p=>p.key===a)&&o.some(p=>p.key===b));if(!o)return;
+  const ix=o.map(p=>p.bi),pa=o.findIndex(p=>p.key===a),pb=o.findIndex(p=>p.key===b);[ix[pa],ix[pb]]=[ix[pb],ix[pa]];ord[o[0].ok]=ix}
+const C=k=>cfg[k]||(cfg[k]={vol:100,from:null,fvol:100});
 const outLen=o=>o.reduce((s,p)=>s+p.len,0);
 function allOutputs(){return rows.flatMap((r,ri)=>outputsOf(r).map((o,oi)=>({ri,oi,pieces:o})))}
 function maxLen(){const o=allOutputs();return o.length?Math.max(...o.map(x=>outLen(x.pieces))):12}
+const outKey=o=>(o.ri+1)+'-'+(o.oi+1);
+function tLen(){if(musT==='all')return maxLen();const o=allOutputs().find(o=>outKey(o)===musT);return o?outLen(o.pieces):maxLen()}
+const musOf=k=>mus[k]||musAll;
+const tName=id=>{const t=tracks.find(x=>x.id===id);return t?t.name.replace(/\.[^.]+$/,''):'без музыки'};
+async function getBuf(id){if(id==null)return null;if(id in bufs)return bufs[id];const t=tracks.find(x=>x.id===id);if(!t)return null;try{bufs[id]=await decode(await t.blob.arrayBuffer())}catch(e){bufs[id]=null}return bufs[id]}
+function saveTarget(){const m={id:chosenId,start:musicStart,vol:musicVol};if(musT==='all')musAll=m;else mus[musT]=m;renderMusT()}
+async function loadTarget(){stopWin();const m=musT==='all'?musAll:musOf(musT);chosenId=m.id;musicStart=m.start;musicVol=m.vol;$('#mv').value=musicVol;$('#mvVal').textContent=musicVol+'%';
+  renderLib();renderMusT();const t=tracks.find(x=>x.id===chosenId);if(!t){chosenBuf=null;$('#waveBox').hidden=true;return}
+  $('#waveBox').hidden=false;$('#waveName').textContent=t.name;chosenBuf=await getBuf(chosenId);renderPieceVols();drawWave()}
+function renderMusT(){const outs=allOutputs();$('#musBox').hidden=!outs.length;if(!outs.length)return;
+  if(musT!=='all'&&!outs.some(o=>outKey(o)===musT)){musT='all';loadTarget();return}
+  const chip=(k,lab,sub)=>`<button class="btn sm${musT===k?' primary':''}" data-m="${k}"><span>${lab}</span><small>${esc(sub)}</small></button>`;
+  $('#musT').innerHTML=chip('all','Все ролики',tName(musAll.id))+outs.map(o=>{const k=outKey(o);return chip(k,'Ролик '+k,mus[k]?tName(mus[k].id):'как у всех')}).join('');
+  $('#musT').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{musT=b.dataset.m;loadTarget()});
+  $('#musHint').textContent=musT==='all'?'Сейчас выбираешь общую музыку: она пойдёт во все ролики, где не выбрана своя. Чтобы поставить ролику свою музыку, нажми на него выше.'
+    :'Сейчас выбираешь музыку только для ролика '+musT+' ('+fmt(tLen())+'). Номер ролика совпадает с названием готового файла.';
+  if(!$('#waveBox').hidden)renderPieceVols()}
 function pieceByKey(k){for(const r of rows)for(const o of outputsOf(r))for(const p of o)if(p.key===k)return p;return null}
 
 function renderPieces(){
   const box=$('#pieces'),outs=allOutputs();
   if(!outs.length){box.innerHTML='<div class="empty">Появится после выбора видео</div>';$('#lenInfo').textContent='Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик.';drawWave();return}
-  box.innerHTML=outs.map(o=>`<div class="out"><h3>Тройка ${o.ri+1} · ${mode==='full'?'ролик целиком':o.oi===0?'ролик из первых половинок':'ролик из вторых половинок'} · ${fmt(outLen(o.pieces))}</h3><div class="strip">`+
+  box.innerHTML=outs.map(o=>`<div class="out"><h3>Тройка ${o.ri+1} · ${mode==='full'?'ролик целиком':o.oi===0?'ролик из первых половинок':'ролик из вторых половинок'} · ${fmt(outLen(o.pieces))}</h3><div class="strip" data-ok="${o.pieces[0].ok}">`+
     o.pieces.map(p=>{const c=C(p.key),f=files[p.fid];const src=c.from?pieceByKey(c.from):null;
-      return `<button class="pc" data-k="${p.key}" data-r="${o.ri}">${f.thumb?`<img src="${f.thumb}" alt="">`:''}<span class="t">${p.label}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
+      return `<button class="pc" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${f.thumb?`<img src="${f.thumb}" alt="">`:''}<span class="t">${p.label}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
   box.querySelectorAll('.pc').forEach(b=>b.onclick=()=>openSheet(b.dataset.k,+b.dataset.r));
+  if(window.Sortable)box.querySelectorAll('.strip').forEach(st=>Sortable.create(st,{animation:150,delay:180,delayOnTouchOnly:true,ghostClass:'ghost',
+    onEnd:()=>{ord[st.dataset.ok]=[...st.children].map(b=>+b.dataset.bi);renderPieces()}}));
   const lens=outs.map(o=>outLen(o.pieces));
+  renderMusT();
   $('#lenInfo').textContent=`Получится роликов: ${outs.length}. Длина каждого — от ${fmt(Math.min(...lens))} до ${fmt(Math.max(...lens))}. Переход не укорачивает ролик.`;
   drawWave();
 }
 
 function openSheet(key,ri){
+  stopPreview();
   const p=pieceByKey(key),c=C(key),src=c.from?pieceByKey(c.from):null;
-  const others=outputsOf(rows[ri]).flat().filter(x=>x.key!==key);
-  $('#sheet').innerHTML=`<h3>Кусочек ${p.label}</h3><p class="sub">Тройка ${ri+1} · ${fmt(p.len)}${src?' · сейчас звучит звук кусочка '+src.label:''}</p>
-  <div class="field"><div class="lab">Громкость <span id="svv">${c.vol}%</span></div><input type="range" id="sv" min="0" max="100" step="5" value="${c.vol}"></div>
-  <div class="btns" style="margin-top:6px"><button class="btn sm" data-v="0">Без звука</button><button class="btn sm" data-v="50">50%</button><button class="btn sm" data-v="100">100%</button>${src?'<button class="btn sm" id="own">Вернуть свой звук</button>':''}</div>
+  const all=outputsOf(rows[ri]),others=all.flat().filter(x=>x.key!==key),mine=all.find(o=>o.some(x=>x.key===key)).filter(x=>x.key!==key);
+  const slider=(id,lab,v)=>`<div class="field"><div class="lab">${lab} <span id="${id}v">${v}%</span></div><input type="range" id="${id}" min="0" max="100" step="5" value="${v}"></div>`;
+  $('#sheet').innerHTML=`<h3>Кусочек ${p.label}</h3><p class="sub">Тройка ${ri+1} · ${fmt(p.len)}${src?' · сюда скопирован звук кусочка '+src.label:''}</p>
+  <button class="btn primary big listen" id="sPlay">▶ Прослушать кусочек</button>
+  ${src?slider('sf','Звук кусочка '+src.label,c.fvol)+slider('sv','Свой звук',c.vol)+'<div class="btns" style="margin-top:6px"><button class="btn sm" id="own">Вернуть свой звук</button></div>'
+       :slider('sv','Громкость',c.vol)+'<div class="btns" style="margin-top:6px"><button class="btn sm" data-v="0">Без звука</button><button class="btn sm" data-v="50">50%</button><button class="btn sm" data-v="100">100%</button></div>'}
   <div class="field"><div class="lab">Скопировать этот звук на кусочек</div><div class="targets">${others.map(o=>`<button class="btn sm" data-t="${o.key}">${o.label}</button>`).join('')}</div></div>
+  ${mine.length?`<div class="field"><div class="lab">Поменять местами с кусочком</div><div class="targets">${mine.map(o=>`<button class="btn sm" data-s="${o.key}">${o.label}</button>`).join('')}</div></div>`:''}
   <div class="msg" id="sMsg" hidden></div>
-  <button class="btn primary big" id="sClose" style="margin-top:16px">Готово</button>`;
-  const set=v=>{c.vol=+v;$('#sv').value=v;$('#svv').textContent=v+'%'};
-  $('#sv').oninput=e=>set(e.target.value);
-  $('#sheet').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>set(b.dataset.v));
-  $('#sheet').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const t=C(b.dataset.t);t.from=c.from||key;t.vol=c.vol;const m=$('#sMsg');m.hidden=false;m.textContent='Звук скопирован на кусочек '+b.textContent});
-  const own=$('#own');if(own)own.onclick=()=>{c.from=null;openSheet(key,ri)};
+  <button class="btn big" id="sClose" style="margin-top:16px">Готово</button>`;
+  const bind=(id,prop)=>{const el=$('#'+id);if(!el)return;el.oninput=e=>{c[prop]=+e.target.value;$('#'+id+'v').textContent=c[prop]+'%';if(prev.lv&&prev.lv[prop])prev.lv[prop].gain.value=c[prop]/100}};
+  bind('sv','vol');bind('sf','fvol');
+  $('#sheet').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{c.vol=+b.dataset.v;$('#sv').value=c.vol;$('#svv').textContent=c.vol+'%';if(prev.lv&&prev.lv.vol)prev.lv.vol.gain.value=c.vol/100});
+  $('#sheet').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const t=C(b.dataset.t);t.from=c.from||key;t.fvol=c.from?c.fvol:c.vol;t.vol=0;
+    const m=$('#sMsg');m.hidden=false;m.textContent='Звук скопирован на кусочек '+b.textContent+', его собственный звук выключен'});
+  $('#sheet').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{swapPieces(ri,key,b.dataset.s);renderPieces();
+    const m=$('#sMsg');m.hidden=false;m.textContent='Кусочки '+p.label+' и '+b.textContent+' поменялись местами'});
+  const own=$('#own');if(own)own.onclick=()=>{c.from=null;c.vol=100;openSheet(key,ri)};
+  $('#sPlay').onclick=()=>{if(prev.length)stopPreview();else playPreview(p)};
   $('#sClose').onclick=closeSheet;$('#sheetBg').hidden=false;
 }
-function closeSheet(){$('#sheetBg').hidden=true;renderPieces()}
+let prev=[],prevTimer=null;
+function stopPreview(){prev.forEach(s=>{try{s.stop()}catch(e){}});prev=[];clearTimeout(prevTimer);const b=$('#sPlay');if(b)b.textContent='▶ Прослушать кусочек'}
+async function playPreview(p){stopPreview();stopWin();player.pause();if(playingId!==null){playingId=null;renderLib()}
+  const b=$('#sPlay');b.textContent='Загружаю звук…';const a=AC();await a.resume();await preload([p]);
+  if(!$('#sPlay')||$('#sheetBg').hidden)return;
+  prev=pieceSources(a,a.destination,p,a.currentTime+.05,true);
+  if(!Object.keys(prev.lv||{}).length){b.textContent='▶ Прослушать кусочек';const m=$('#sMsg');m.hidden=false;m.textContent='У этого кусочка сейчас нет звука';return}
+  b.textContent='❚❚ Стоп';prevTimer=setTimeout(stopPreview,p.len*1000+150)}
+function restartPreview(p){if(prev.length)playPreview(p)}
+async function preload(pieces){for(const p of pieces){await audioOf(p.fid);const c=C(p.key);if(c.from){const sp=pieceByKey(c.from);if(sp)await audioOf(sp.fid)}}}
+function pieceSources(a,dest,p,st,live){const c=C(p.key),list=[],lv={};
+  const add=(sp,vol,tag)=>{const buf=audioBufs[sp.fid];if(!buf||(vol<=0&&!live))return;const s=a.createBufferSource(),env=a.createGain(),lvl=a.createGain(),len=Math.min(p.len,sp.len);
+    s.buffer=buf;env.gain.setValueAtTime(0,st);env.gain.linearRampToValueAtTime(1,st+.04);env.gain.setValueAtTime(1,st+len-.04);env.gain.linearRampToValueAtTime(0,st+len);
+    lvl.gain.value=vol/100;s.connect(env).connect(lvl).connect(dest);s.start(st,sp.start,len);list.push(s);lv[tag]=lvl};
+  add(p,c.vol,'vol');if(c.from){const sp=pieceByKey(c.from);if(sp)add(sp,c.fvol,'fvol')}list.lv=lv;return list}
+function closeSheet(){stopPreview();$('#sheetBg').hidden=true;renderPieces()}
 $('#sheetBg').onclick=e=>{if(e.target.id==='sheetBg')closeSheet()};
 
 /* ---------- библиотека музыки (IndexedDB) ---------- */
 let idb=null;
 function db(){return idb||(idb=new Promise((res,rej)=>{try{const r=indexedDB.open('montazh',1);r.onupgradeneeded=()=>r.result.createObjectStore('tracks',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))}
 async function tx(mode,fn){const d=await db();return new Promise((res,rej)=>{const t=d.transaction('tracks',mode),s=t.objectStore('tracks');const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)})}
-async function loadTracks(){try{tracks=await tx('readonly',s=>s.getAll())||[]}catch(e){}renderLib()}
-async function putTrack(name,type,blob){const t={name,type,blob};try{await tx('readwrite',s=>s.add(t))}catch(e){t.id='m'+(++seq);tracks.push(t)}}
+async function loadTracks(){try{tracks=await tx('readonly',s=>s.getAll())||[]}catch(e){}loadPl();renderLib()}
+let plists=[],plSel='';
+function loadPl(){try{plists=JSON.parse(localStorage.getItem('montazh_pl')||'[]')}catch(e){}if(!Array.isArray(plists))plists=[];tracks.forEach(t=>(t.pls||[]).forEach(n=>{if(!plists.includes(n))plists.push(n)}));if(plSel&&!plists.includes(plSel))plSel=''}
+function savePl(){try{localStorage.setItem('montazh_pl',JSON.stringify(plists))}catch(e){}}
+async function saveMeta(t){try{await tx('readwrite',s=>s.put(t))}catch(e){}}
+const shown=()=>plSel?tracks.filter(t=>(t.pls||[]).includes(plSel)):tracks;
+function renderPlBar(){const chip=(k,lab,n)=>`<button class="btn sm${plSel===k?' primary':''}" data-pl="${esc(k)}"><span>${esc(lab)}</span><small>${n} тр.</small></button>`;
+  $('#plBar').innerHTML=chip('','Все треки',tracks.length)+plists.map(n=>chip(n,n,tracks.filter(t=>(t.pls||[]).includes(n)).length)).join('')+'<button class="btn sm" id="plNew">+ Новый плейлист</button>';
+  $('#plBar').querySelectorAll('[data-pl]').forEach(b=>b.onclick=()=>{plSel=b.dataset.pl;renderLib()});
+  $('#plNew').onclick=()=>nameSheet('Новый плейлист','',n=>{if(!plists.includes(n))plists.push(n);savePl();plSel=n;renderLib()});
+  $('#plTools').hidden=!plSel}
+function nameSheet(title,val,done){stopPreview();
+  $('#sheet').innerHTML=`<h3>${esc(title)}</h3><p class="sub">Например: Спокойная, Лес, Горы</p><input class="tin" id="nmIn" value="${esc(val)}" maxlength="40" placeholder="Название"><div class="msg" id="sMsg" hidden></div><button class="btn primary big" id="nmOk" style="margin-top:16px">Сохранить</button><button class="btn big" id="sClose" style="margin-top:8px">Отмена</button>`;
+  $('#sheetBg').hidden=false;setTimeout(()=>{try{$('#nmIn').focus()}catch(e){}},50);
+  $('#nmOk').onclick=()=>{const n=$('#nmIn').value.trim();if(!n){const m=$('#sMsg');m.hidden=false;m.textContent='Введи название';return}$('#sheetBg').hidden=true;done(n)};
+  $('#sClose').onclick=()=>{$('#sheetBg').hidden=true}}
+function plSheet(t){stopPreview();
+  $('#sheet').innerHTML=`<h3>Плейлисты трека</h3><p class="sub">${esc(t.name.replace(/\.[^.]+$/,''))}</p>${plists.length?plists.map((n,i)=>`<label class="plchk"><input type="checkbox" data-i="${i}"${(t.pls||[]).includes(n)?' checked':''}>${esc(n)}</label>`).join(''):'<p class="hint">Плейлистов пока нет, создай первый.</p>'}
+  <button class="btn sm" id="plAdd" style="margin-top:12px">+ Новый плейлист</button><button class="btn primary big" id="sClose" style="margin-top:16px">Готово</button>`;
+  $('#sheetBg').hidden=false;
+  $('#sheet').querySelectorAll('[data-i]').forEach(c=>c.onchange=()=>{const n=plists[+c.dataset.i];t.pls=(t.pls||[]).filter(x=>x!==n);if(c.checked)t.pls.push(n);saveMeta(t);renderLib()});
+  $('#plAdd').onclick=()=>nameSheet('Новый плейлист','',n=>{if(!plists.includes(n))plists.push(n);savePl();t.pls=[...new Set([...(t.pls||[]),n])];saveMeta(t);renderLib();plSheet(t)});
+  $('#sClose').onclick=()=>{$('#sheetBg').hidden=true;renderLib()}}
+$('#plRen').onclick=()=>{const old=plSel;if(!old)return;nameSheet('Переименовать плейлист',old,n=>{if(n===old)return;plists=plists.map(x=>x===old?n:x).filter((x,i,a)=>a.indexOf(x)===i);
+  tracks.forEach(t=>{if((t.pls||[]).includes(old)){t.pls=[...new Set(t.pls.map(x=>x===old?n:x))];saveMeta(t)}});savePl();plSel=n;renderLib()})};
+$('#plDel').onclick=()=>{const old=plSel;if(!old)return;stopPreview();
+  $('#sheet').innerHTML=`<h3>Удалить плейлист «${esc(old)}»?</h3><p class="sub">Сами треки останутся в библиотеке.</p><button class="btn primary big" id="dOk" style="margin-top:12px">Удалить плейлист</button><button class="btn big" id="sClose" style="margin-top:8px">Отмена</button>`;
+  $('#sheetBg').hidden=false;$('#sClose').onclick=()=>{$('#sheetBg').hidden=true};
+  $('#dOk').onclick=()=>{plists=plists.filter(x=>x!==old);tracks.forEach(t=>{if((t.pls||[]).includes(old)){t.pls=t.pls.filter(x=>x!==old);saveMeta(t)}});savePl();plSel='';$('#sheetBg').hidden=true;renderLib()}};
+async function putTrack(name,type,blob,pls){const t={name,type,blob,pls:pls||(plSel?[plSel]:[])};try{await tx('readwrite',s=>s.add(t))}catch(e){t.id='m'+(++seq);tracks.push(t)}}
 
 $('#addTracks').onchange=async e=>{const l=[...e.target.files];e.target.value='';if(!l.length)return;
   for(const f of l)await putTrack(f.name,f.type,f);await loadTracks();$('#libBanner').hidden=false};
@@ -288,20 +388,29 @@ $('#bannerLater').onclick=()=>{$('#libBanner').hidden=true};
 $('#saveLib').onclick=saveLibrary;
 
 const player=new Audio();let playingId=null;
-player.onended=()=>{playingId=null;renderLib()};
+player.onended=()=>{playingId=null;renderLib();drawWave()};
+let seeking=false,looping=false,winT0=0;
+player.ontimeupdate=updSeek;player.onloadedmetadata=updSeek;
+function updSeek(){const r=$('#seekR');if(!r||seeking)return;const d=player.duration||0;r.value=d?player.currentTime/d*1000:0;$('#seekT').textContent=fmtT(player.currentTime)+' / '+(d?fmtT(d):'…')}
+function headPos(){if(winSrc&&ac)return musicStart+(ac.currentTime-winT0);if(playingId!==null&&playingId===chosenId&&!player.paused)return player.currentTime;return null}
+function loop(){if(looping)return;looping=true;const f=()=>{drawWave();if(headPos()!==null)requestAnimationFrame(f);else{looping=false;drawWave()}};requestAnimationFrame(f)}
 function renderLib(){
-  const ul=$('#lib');$('#libEmpty').hidden=tracks.length>0;
-  ul.innerHTML=tracks.map(t=>`<li class="trk${t.id===chosenId?' sel':''}${t.id===playingId?' playing':''}" data-id="${t.id}"><button class="play"><span class="ic">${t.id===playingId?'❚❚':'▶'}</span><span class="nm">${esc(t.name.replace(/\.[^.]+$/,''))}</span></button><button class="btn sm pick">${t.id===chosenId?'Выбран':'Выбрать'}</button><button class="x" aria-label="Удалить">×</button></li>`).join('');
+  renderPlBar();const ul=$('#lib'),list=shown();$('#libEmpty').hidden=list.length>0;$('#libEmpty').textContent=tracks.length?'В этом плейлисте пока нет треков. Добавь новые треки, пока он выбран, или нажми ☰ у трека во «Все треки».':'Библиотека пуста. Добавь треки один раз, они останутся здесь.';
+  ul.innerHTML=list.map(t=>`<li class="trk${t.id===chosenId?' sel':''}${t.id===playingId?' playing':''}" data-id="${t.id}"><button class="play"><span class="ic">${t.id===playingId?'❚❚':'▶'}</span><span class="nm">${esc(t.name.replace(/\.[^.]+$/,''))}</span></button><button class="btn sm pick">${t.id===chosenId?'Выбран':'Выбрать'}</button><button class="pl" aria-label="Плейлисты">☰</button><button class="x" aria-label="Удалить">×</button>${t.id===playingId?'<div class="seek"><input type="range" id="seekR" min="0" max="1000" value="0" aria-label="Перемотка"><span id="seekT">0:00</span></div>':''}</li>`).join('');
+  $('#libHint').hidden=!tracks.length;
+  const sr=$('#seekR');if(sr){sr.oninput=()=>{seeking=true;const d=player.duration||0;if(d){player.currentTime=sr.value/1000*d;$('#seekT').textContent=fmtT(player.currentTime)+' / '+fmtT(d)}drawWave()};sr.onchange=()=>{seeking=false};sr.onpointerup=()=>{seeking=false}}
+  updSeek();
   ul.querySelectorAll('.trk').forEach(li=>{const id=isNaN(li.dataset.id)?li.dataset.id:+li.dataset.id,t=tracks.find(x=>x.id===id);
-    li.querySelector('.play').onclick=()=>{if(playingId===id){player.pause();playingId=null}else{stopWin();if(player.src)URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(t.blob);player.play().catch(()=>{});playingId=id}renderLib()};
+    li.querySelector('.play').onclick=()=>{if(playingId===id){player.pause();playingId=null}else{stopWin();if(player.src)URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(t.blob);player.play().then(loop).catch(()=>{});playingId=id}renderLib()};
     li.querySelector('.pick').onclick=()=>chooseTrack(t);
-    li.querySelector('.x').onclick=async()=>{if(playingId===id){player.pause();playingId=null}try{await tx('readwrite',s=>s.delete(id))}catch(e){}tracks=tracks.filter(x=>x.id!==id);if(chosenId===id){chosenId=null;chosenBuf=null;$('#waveBox').hidden=true}renderLib()};
+    li.querySelector('.pl').onclick=()=>plSheet(t);
+    li.querySelector('.x').onclick=async()=>{if(playingId===id){player.pause();playingId=null}try{await tx('readwrite',s=>s.delete(id))}catch(e){}tracks=tracks.filter(x=>x.id!==id);delete bufs[id];for(const k in mus)if(mus[k].id===id)delete mus[k];if(musAll.id===id)musAll={id:null,start:0,vol:musAll.vol};loadTarget()};
   });
 }
 async function chooseTrack(t){
-  chosenId=t.id;renderLib();$('#waveBox').hidden=false;$('#waveName').textContent=t.name;$('#winInfo').textContent='Загружаю волну…';
-  try{chosenBuf=await decode(await t.blob.arrayBuffer());musicStart=Math.min(musicStart,Math.max(0,chosenBuf.duration-maxLen()))}catch(e){chosenBuf=null;$('#winInfo').textContent='Не получилось прочитать этот трек'}
-  drawWave();
+  stopWin();chosenId=t.id;renderLib();$('#waveBox').hidden=false;$('#waveName').textContent=t.name;$('#winInfo').textContent='Загружаю волну…';
+  chosenBuf=await getBuf(t.id);if(chosenBuf)musicStart=Math.min(musicStart,Math.max(0,chosenBuf.duration-tLen()));else $('#winInfo').textContent='Не получилось прочитать этот трек';
+  if(musT==='all')mus={};saveTarget();renderPieceVols();drawWave();
 }
 let peaks=null,peaksFor=null;
 function drawWave(){
@@ -309,27 +418,41 @@ function drawWave(){
   const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(!W)return;cv.width=W*dpr;cv.height=H*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);const cs=getComputedStyle(document.body),ink=cs.color;
   if(peaksFor!==chosenBuf||peaks.length!==Math.floor(W/3)){const d=chosenBuf.getChannelData(0),n=Math.floor(W/3),step=Math.floor(d.length/n);peaks=[];for(let i=0;i<n;i++){let m=0;for(let j=i*step;j<(i+1)*step;j+=16){const a=Math.abs(d[j]);if(a>m)m=a}peaks.push(m)}peaksFor=chosenBuf}
-  const L=maxLen(),dur=chosenBuf.duration,x0=musicStart/dur*W,ww=Math.max(6,Math.min(W,L/dur*W));
+  const L=tLen(),dur=chosenBuf.duration,x0=musicStart/dur*W,ww=Math.max(6,Math.min(W,L/dur*W));
   g.fillStyle='rgba(255,77,46,.16)';g.fillRect(x0,0,ww,H);
   peaks.forEach((p,i)=>{const x=i*3,h=Math.max(2,p*(H-12));g.fillStyle=(x>=x0&&x<=x0+ww)?'#ff4d2e':ink;g.globalAlpha=(x>=x0&&x<=x0+ww)?1:.35;g.fillRect(x,(H-h)/2,2,h)});
   g.globalAlpha=1;g.strokeStyle='#ff4d2e';g.lineWidth=2;g.strokeRect(x0+1,1,ww-2,H-2);
+  const hp=headPos();if(hp!==null){const hx=Math.min(W-1,hp/dur*W);g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--acc2')||'#2f5fe0';g.fillRect(hx-1,0,3,H)}
   $('#winInfo').textContent=`Кусок с ${fmtT(musicStart)} по ${fmtT(Math.min(dur,musicStart+L))} · ${fmt(L)}`;
 }
 const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 {const cv=$('#wave');let drag=null;
   const pos=e=>{const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width};
-  cv.addEventListener('pointerdown',e=>{if(!chosenBuf)return;cv.setPointerCapture(e.pointerId);const dur=chosenBuf.duration,L=maxLen(),x=pos(e)*dur;
+  cv.addEventListener('pointerdown',e=>{if(!chosenBuf)return;cv.setPointerCapture(e.pointerId);const dur=chosenBuf.duration,L=tLen(),x=pos(e)*dur;
     drag=(x>=musicStart&&x<=musicStart+L)?x-musicStart:L/2;move(e)});
-  const move=e=>{if(drag===null)return;const dur=chosenBuf.duration,L=maxLen();musicStart=Math.max(0,Math.min(Math.max(0,dur-L),pos(e)*dur-drag));drawWave()};
+  const move=e=>{if(drag===null)return;const dur=chosenBuf.duration,L=tLen();musicStart=Math.max(0,Math.min(Math.max(0,dur-L),pos(e)*dur-drag));drawWave()};
   cv.addEventListener('pointermove',move);
-  cv.addEventListener('pointerup',()=>{drag=null;if(winSrc){stopWin();playWindow()}});
+  cv.addEventListener('pointerup',()=>{if(drag!==null)saveTarget();drag=null;if(winSrc){stopWin();playWindow()}});
   new ResizeObserver(drawWave).observe(cv);
 }
 let winSrc=null;
-function stopWin(){if(winSrc){try{winSrc.stop()}catch(e){}winSrc=null}$('#playWin').textContent='▶ Прослушать кусок'}
-function playWindow(){if(!chosenBuf)return;player.pause();playingId=null;renderLib();const a=AC(),s=a.createBufferSource(),g=a.createGain();s.buffer=chosenBuf;g.gain.value=musicVol/100;s.connect(g).connect(a.destination);s.start(0,musicStart,maxLen());s.onended=()=>{if(winSrc===s)stopWin()};winSrc=s;$('#playWin').textContent='❚❚ Стоп'}
+let winParts=[],winGain=null,winLv={};
+const winLabel=()=>musT==='all'?'▶ Прослушать кусок':'▶ Прослушать ролик с музыкой';
+function stopWin(){if(winSrc){try{winSrc.stop()}catch(e){}winSrc=null}winParts.forEach(x=>{try{x.stop()}catch(e){}});winParts=[];winGain=null;winLv={};$('#playWin').textContent=winLabel()}
+const curOut=()=>musT==='all'?null:allOutputs().find(o=>outKey(o)===musT);
+function renderPieceVols(){const box=$('#pieceVols'),o=curOut();if(!winSrc)$('#playWin').textContent=winLabel();
+  if(!o){box.innerHTML='<p class="hint">Выбери ролик в списке выше, и здесь появится громкость его кусочков, чтобы подогнать музыку и звук природы вместе.</p>';return}
+  box.innerHTML='<div class="pvh">Звук кусочков ролика '+musT+'</div>'+o.pieces.map(p=>{const c=C(p.key),src=c.from?pieceByKey(c.from):null,prop=src?'fvol':'vol';
+    return `<div class="field"><div class="lab">Кусочек ${p.label}${src?' (звук '+src.label+')':''} <span id="pv_${p.key.replace(':','_')}">${c[prop]}%</span></div><input type="range" min="0" max="100" step="5" value="${c[prop]}" data-pk="${p.key}" data-pp="${prop}"></div>`}).join('');
+  box.querySelectorAll('[data-pk]').forEach(r=>{r.oninput=()=>{const k=r.dataset.pk,pp=r.dataset.pp,c=C(k);c[pp]=+r.value;$('#pv_'+k.replace(':','_')).textContent=c[pp]+'%';
+    const g=winLv[k]&&winLv[k][pp];if(g)g.gain.value=c[pp]/100};r.onchange=()=>renderPieces()})}
+async function playWindow(){if(!chosenBuf)return;stopWin();player.pause();playingId=null;renderLib();const a=AC();await a.resume();
+  const o=curOut();if(o){$('#playWin').textContent='Загружаю звук…';await preload(o.pieces)}
+  const st=a.currentTime+.08,s=a.createBufferSource(),g=a.createGain(),L=tLen();s.buffer=chosenBuf;g.gain.value=musicVol/100;s.connect(g).connect(a.destination);winGain=g;winT0=st;s.start(st,musicStart,L);
+  if(o){let acc=0;for(const p of o.pieces){const l=pieceSources(a,a.destination,p,st+acc,true);winParts.push(...l);winLv[p.key]=l.lv;acc+=p.len}}
+  s.onended=()=>{if(winSrc===s){stopWin();drawWave()}};winSrc=s;$('#playWin').textContent='❚❚ Стоп';loop()}
 $('#playWin').onclick=()=>{if(winSrc)stopWin();else playWindow()};
-$('#mv').oninput=e=>{musicVol=+e.target.value;$('#mvVal').textContent=musicVol+'%'};
+$('#mv').oninput=e=>{musicVol=+e.target.value;$('#mvVal').textContent=musicVol+'%';if(winGain)winGain.gain.value=musicVol/100;saveTarget()};
 
 /* ---------- файл библиотеки: простой zip ---------- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -356,13 +479,13 @@ function readZip(buf){
 async function saveLibrary(){
   if(!tracks.length){flash('Библиотека пуста');return}
   const man=[],entries=[];
-  for(let i=0;i<tracks.length;i++){const t=tracks[i],fn='track'+i;man.push({name:t.name,type:t.type,file:fn});entries.push({name:fn,data:new Uint8Array(await t.blob.arrayBuffer())})}
+  for(let i=0;i<tracks.length;i++){const t=tracks[i],fn='track'+i;man.push({name:t.name,type:t.type,file:fn,pls:t.pls||[]});entries.push({name:fn,data:new Uint8Array(await t.blob.arrayBuffer())})}
   entries.unshift({name:'library.json',data:new TextEncoder().encode(JSON.stringify(man))});
   await saveFile('Музыкальная библиотека.zip',await makeZip(entries));
 }
 $('#loadLib').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const z=readZip(await f.arrayBuffer()),man=JSON.parse(new TextDecoder().decode(z['library.json']));let added=0;
-    for(const m of man){if(tracks.some(t=>t.name===m.name&&t.blob.size===z[m.file].length))continue;await putTrack(m.name,m.type,new Blob([z[m.file]],{type:m.type}));added++}
+    for(const m of man){const ex=tracks.find(t=>t.name===m.name&&t.blob.size===z[m.file].length);if(ex){if(m.pls&&m.pls.length){ex.pls=[...new Set([...(ex.pls||[]),...m.pls])];await saveMeta(ex)}continue}await putTrack(m.name,m.type,new Blob([z[m.file]],{type:m.type}),m.pls||[]);added++}
     await loadTracks();flash('Загружено треков: '+added)}catch(err){flash('Это не файл библиотеки')}};
 
 /* ---------- сохранение ---------- */
@@ -382,7 +505,7 @@ const vids=[0,1,2].map(()=>{const v=document.createElement('video');v.muted=true
 const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
 async function audioOf(fid){if(fid in audioBufs)return audioBufs[fid];try{audioBufs[fid]=await decode(await files[fid].file.arrayBuffer())}catch(e){audioBufs[fid]=null}return audioBufs[fid]}
 
-async function renderOutput(pieces,onProg){
+async function renderOutput(pieces,onProg,mm,mbuf){
   const a=AC();await a.resume();
   for(let i=0;i<pieces.length;i++){const v=vids[i],p=pieces[i];if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}v.pause();v.currentTime=p.start+0.01;await once(v,'seeked',5000)}
   let vw=vids[0].videoWidth||1080,vh=vids[0].videoHeight||1920;const k=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*k/2)*2;vh=Math.round(vh*k/2)*2;
@@ -390,13 +513,11 @@ async function renderOutput(pieces,onProg){
   const fz=document.createElement('canvas');fz.width=vw;fz.height=vh;const fg=fz.getContext('2d');
   const draw=v=>{const sw=v.videoWidth,sh=v.videoHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h)};
   const T=[];let acc=0;pieces.forEach(p=>{T.push(acc);acc+=p.len});const total=acc;
+  await preload(pieces);
   const dest=a.createMediaStreamDestination(),t0=a.currentTime+0.6;
-  for(let i=0;i<pieces.length;i++){const p=pieces[i],c=C(p.key),sp=c.from?(pieceByKey(c.from)||p):p;if(c.vol<=0)continue;
-    const buf=await audioOf(sp.fid);if(!buf)continue;const s=a.createBufferSource(),gn=a.createGain(),st=t0+T[i],len=Math.min(p.len,sp.len),vol=c.vol/100;
-    s.buffer=buf;gn.gain.setValueAtTime(0,st);gn.gain.linearRampToValueAtTime(vol,st+.04);gn.gain.setValueAtTime(vol,st+len-.04);gn.gain.linearRampToValueAtTime(0,st+len);
-    s.connect(gn).connect(dest);s.start(st,sp.start,len)}
-  if(chosenBuf&&musicVol>0){const s=a.createBufferSource(),gn=a.createGain(),v=musicVol/100,f=Math.min(MUSIC_FADE,total/2);s.buffer=chosenBuf;
-    gn.gain.setValueAtTime(v,t0);gn.gain.setValueAtTime(v,t0+total-f);gn.gain.linearRampToValueAtTime(0,t0+total);s.connect(gn).connect(dest);s.start(t0,musicStart,total)}
+  for(let i=0;i<pieces.length;i++)pieceSources(a,dest,pieces[i],t0+T[i]);
+  if(mbuf&&mm.vol>0){const s=a.createBufferSource(),gn=a.createGain(),v=mm.vol/100,f=Math.min(MUSIC_FADE,total/2);s.buffer=mbuf;
+    gn.gain.setValueAtTime(v,t0);gn.gain.setValueAtTime(v,t0+total-f);gn.gain.linearRampToValueAtTime(0,t0+total);s.connect(gn).connect(dest);s.start(t0,mm.start,total)}
   const stream=new MediaStream([...cv.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
   const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:8e6}:{}),chunks=[];
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
@@ -426,7 +547,8 @@ $('#renderAll').onclick=async()=>{
   results.forEach(r=>URL.revokeObjectURL(r.url));results=[];renderResults();
   const ext=(mime||'video/mp4').includes('webm')?'webm':'mp4';
   for(let n=0;n<outs.length;n++){const o=outs[n],name=`Ролик ${o.ri+1}-${o.oi+1}.${ext}`;
-    const blob=await renderOutput(o.pieces,f=>{$('#progBar').style.width=((n+Math.min(1,f))/outs.length*100)+'%';$('#progTxt').textContent=`Собираю ролик ${n+1} из ${outs.length}`});
+    const mm=musOf(outKey(o)),mbuf=await getBuf(mm.id);
+    const blob=await renderOutput(o.pieces,f=>{$('#progBar').style.width=((n+Math.min(1,f))/outs.length*100)+'%';$('#progTxt').textContent=`Собираю ролик ${n+1} из ${outs.length}`},mm,mbuf);
     results.push({name,blob,url:URL.createObjectURL(blob),checked:true});renderResults()}
   $('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length;btn.disabled=false;
 };
@@ -446,6 +568,5 @@ $('#saveSel').onclick=async()=>{const sel=results.filter(r=>r.checked);if(!sel.l
 loadTracks();
 }
 </script>
-
 </body>
 </html>
