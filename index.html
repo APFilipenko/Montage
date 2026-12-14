@@ -43,6 +43,8 @@ h2 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius
 .rowbox h3{font-size:14px;font-weight:700;color:var(--mute);margin:0 0 6px}
 .clips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;list-style:none;margin:0;padding:0}
 .clip{position:relative;aspect-ratio:9/12;border-radius:10px;overflow:hidden;background:#000;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.clip video,.pc video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;position:absolute;inset:0}
+.pc video{opacity:.75}
 .clip img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .clip .n{position:absolute;left:6px;top:6px;background:var(--acc);color:#fff;font-weight:800;font-size:13px;border-radius:7px;padding:1px 7px}
 .clip .d{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;border-radius:6px;padding:1px 6px}
@@ -226,24 +228,27 @@ async function addFiles(list,replace){
 }
 function frameReady(v){return new Promise(r=>{let d=false;const go=()=>{if(!d){d=true;r()}};if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(go);setTimeout(go,v.requestVideoFrameCallback?700:300)})}
 function isDark(c){try{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let s=0,n=0;for(let i=0;i<d.length;i+=4*29){s+=d[i]+d[i+1]+d[i+2];n++}return s/(n*3)<8}catch(e){return false}}
+let probeV=null;
+function getProbe(){if(!probeV){probeV=document.createElement('video');probeV.muted=true;probeV.defaultMuted=true;probeV.playsInline=true;probeV.setAttribute('playsinline','');probeV.setAttribute('muted','');probeV.preload='auto';$('#stage').appendChild(probeV)}return probeV}
 async function probe(f){
-  const v=document.createElement('video');v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.preload='auto';v.src=f.url;
-  $('#stage').appendChild(v);try{v.load()}catch(e){}
+  const v=getProbe();v.src=f.url;try{v.load()}catch(e){}
   await once(v,'loadedmetadata');f.dur=isFinite(v.duration)?v.duration:0;
-  try{await v.play()}catch(e){}v.pause();
-  const w=180,h=Math.round(w*(v.videoHeight||16)/(v.videoWidth||9));
+  try{const pr=v.play();if(pr)await Promise.race([pr,new Promise(r=>setTimeout(r,1500))]);await Promise.race([once(v,'timeupdate',1500),new Promise(r=>setTimeout(r,1500))])}catch(e){}
+  v.pause();
+  const w=180,h=Math.round(w*(v.videoHeight||16)/(v.videoWidth||9));f.thumb='';
   for(const t of [.5,1.5,f.dur*.3,f.dur*.5]){if(!(t<f.dur))continue;
     try{v.currentTime=t;await once(v,'seeked',4000);await frameReady(v);
       const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(v,0,0,w,h);
-      f.thumb=c.toDataURL('image/jpeg',.7);if(!isDark(c))break}catch(e){}}
-  v.removeAttribute('src');try{v.load()}catch(e){}v.remove();
+      if(!isDark(c)){f.thumb=c.toDataURL('image/jpeg',.7);break}}catch(e){}}
+  v.pause();
 }
+const still=(f,t)=>f.thumb?`<img src="${f.thumb}" alt="">`:`<video src="${f.url}#t=${Math.max(.1,t).toFixed(2)}" muted playsinline preload="metadata"></video>`;
 function renderRows(){
   const box=$('#rows');
   if(!rows.length){box.innerHTML='<div class="empty">Пока нет видео</div>';return}
   let n=0;
   box.innerHTML=rows.map((r,ri)=>`<div class="rowbox"><h3>Тройка ${ri+1}${r.length<3?' (неполная)':''}</h3><ul class="clips" data-r="${ri}">`+
-    r.map(id=>{n++;const f=files[id];return `<li class="clip" data-id="${id}">${f.thumb?`<img src="${f.thumb}" alt="">`:''}<span class="n">${n}</span><span class="d">${f.dur?fmt(f.dur):'…'}</span></li>`}).join('')+'</ul></div>').join('');
+    r.map(id=>{n++;const f=files[id];return `<li class="clip" data-id="${id}">${still(f,.5)}<span class="n">${n}</span><span class="d">${f.dur?fmt(f.dur):'…'}</span></li>`}).join('')+'</ul></div>').join('');
   box.querySelectorAll('.clips').forEach(ul=>{
     if(!window.Sortable)return;
     Sortable.create(ul,{animation:150,delay:180,delayOnTouchOnly:true,ghostClass:'ghost',chosenClass:'chosen',
@@ -294,7 +299,7 @@ function renderPieces(){
   if(!outs.length){box.innerHTML='<div class="empty">Появится после выбора видео</div>';$('#lenInfo').textContent='Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик.';drawWave();return}
   box.innerHTML=outs.map(o=>`<div class="out"><h3>Тройка ${o.ri+1} · ${mode==='full'?'ролик целиком':o.oi===0?'ролик из первых половинок':'ролик из вторых половинок'} · ${fmt(outLen(o.pieces))}</h3><div class="strip" data-ok="${o.pieces[0].ok}">`+
     o.pieces.map(p=>{const c=C(p.key),f=files[p.fid];const src=c.from?pieceByKey(c.from):null;
-      return `<button class="pc" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${f.thumb?`<img src="${f.thumb}" alt="">`:''}<span class="t">${p.label}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
+      return `<button class="pc" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${still(f,p.start+.5)}<span class="t">${p.label}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
   box.querySelectorAll('.pc').forEach(b=>b.onclick=()=>openSheet(b.dataset.k,+b.dataset.r));
   if(window.Sortable)box.querySelectorAll('.strip').forEach(st=>Sortable.create(st,{animation:150,delay:180,delayOnTouchOnly:true,ghostClass:'ghost',
     onEnd:()=>{ord[st.dataset.ok]=[...st.children].map(b=>+b.dataset.bi);renderPieces()}}));
