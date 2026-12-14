@@ -50,6 +50,10 @@ h2 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius
 .clip .d{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;border-radius:6px;padding:1px 6px}
 .clip.ghost{opacity:.35}
 .clip.chosen{outline:3px solid var(--acc)}
+.clip{-webkit-touch-callout:none}
+.clip.over{outline:4px solid var(--acc);outline-offset:-4px}
+.clip.picked{outline:4px solid var(--acc);outline-offset:-4px}
+.clip.picked::after{content:'Выбрано';position:absolute;left:0;right:0;bottom:0;background:var(--acc);color:#fff;font-weight:800;font-size:12px;text-align:center;padding:3px 0}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
 .seg label{text-align:center;padding:10px 6px;border-radius:9px;font-weight:700;cursor:pointer;font-size:15px}
 .seg input{position:absolute;opacity:0;pointer-events:none}
@@ -137,7 +141,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <label class="btn">Добавить ещё<input type="file" id="addVideo" accept="video/*" multiple hidden></label>
 <button class="btn" id="clearVideo">Очистить</button>
 </div>
-<p class="hint">Видео берутся в том порядке, в котором ты их отмечал в галерее: номера 1, 2, 3 — первая тройка, 4, 5, 6 — вторая и так далее. Чтобы поменять видео местами внутри тройки, подержи палец на нём и перетащи.</p>
+<p class="hint">Видео берутся в том порядке, в котором ты их отмечал в галерее: 1, 2, 3 — первая тройка, 4, 5, 6 — вторая и так далее. Чтобы поменять видео местами, подержи палец на нём и перетащи на другое — хоть в своей тройке, хоть в другой.</p>
 <div id="rows"><div class="empty">Пока нет видео</div></div>
 </section>
 
@@ -156,7 +160,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 
 <section class="panel">
 <h2><b>3</b>Звук кусочков</h2>
-<p class="hint" style="margin-top:0">Нажми на кусочек: там прослушивание, громкость, копирование звука на другой кусочек и перестановка местами. Кусочки внутри ролика можно и перетащить: подержи палец и тащи.</p>
+<p class="hint" style="margin-top:0">Нажми на кусочек: там прослушивание, громкость и копирование звука на другой кусочек.</p>
 <div id="pieces" class="outs"><div class="empty">Появится после выбора видео</div></div>
 </section>
 
@@ -252,12 +256,32 @@ function renderRows(){
   let n=0;
   box.innerHTML=rows.map((r,ri)=>`<div class="rowbox"><h3>Тройка ${ri+1}${r.length<3?' (неполная)':''}</h3><ul class="clips" data-r="${ri}">`+
     r.map(id=>{n++;const f=files[id];return `<li class="clip" data-id="${id}">${still(f)}<span class="n">${n}</span><span class="d">${f.dur?fmt(f.dur):'…'}</span></li>`}).join('')+'</ul></div>').join('');
-  box.querySelectorAll('.clips').forEach(ul=>{
-    if(!window.Sortable)return;
-    Sortable.create(ul,{animation:150,delay:180,delayOnTouchOnly:true,ghostClass:'ghost',chosenClass:'chosen',
-      onEnd:()=>{rows[+ul.dataset.r]=[...ul.children].map(li=>li.dataset.id);renderRows();renderPieces()}});
-  });
 }
+/* перетаскивание видео: держишь палец, тащишь на другое видео, они меняются местами (в любой тройке) */
+{let cand=null,drag=null;
+  const swapIds=(a,b)=>{const pos=k=>{for(let r=0;r<rows.length;r++){const i=rows[r].indexOf(k);if(i>=0)return[r,i]}return null};
+    const pa=pos(a),pb=pos(b);if(!pa||!pb)return;rows[pa[0]][pa[1]]=b;rows[pb[0]][pb[1]]=a;renderRows();renderPieces()};
+  const clipAt=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest?el.closest('#rows .clip'):null};
+  const start=(target,x,y)=>{const li=target.closest&&target.closest('#rows .clip');if(!li||drag)return;
+    cand={li,x,y,t:setTimeout(()=>{if(!cand)return;const r=li.getBoundingClientRect(),g=li.cloneNode(true);
+      g.style.cssText=`position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:50;pointer-events:none;opacity:.9;transform:scale(1.06);box-shadow:0 8px 24px rgba(0,0,0,.35);margin:0`;
+      document.body.appendChild(g);li.classList.add('ghost');drag={li,ghost:g,dx:cand.x-r.left,dy:cand.y-r.top,over:null};try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}},220)}};
+  const move=(x,y)=>{if(cand&&!drag){if(Math.hypot(x-cand.x,y-cand.y)>10){clearTimeout(cand.t);cand=null}return false}
+    if(!drag)return false;drag.ghost.style.left=(x-drag.dx)+'px';drag.ghost.style.top=(y-drag.dy)+'px';
+    const o=clipAt(x,y);if(o!==drag.over){if(drag.over)drag.over.classList.remove('over');drag.over=o;if(o&&o!==drag.li)o.classList.add('over')}
+    if(y<60)scrollBy(0,-12);else if(y>innerHeight-60)scrollBy(0,12);return true};
+  const end=()=>{if(cand)clearTimeout(cand.t);cand=null;if(!drag)return;const d=drag;drag=null;d.ghost.remove();d.li.classList.remove('ghost');
+    document.querySelectorAll('#rows .clip.over').forEach(x=>x.classList.remove('over'));
+    if(d.over&&d.over!==d.li)swapIds(d.li.dataset.id,d.over.dataset.id)};
+  const rowsEl=$('#rows');
+  rowsEl.addEventListener('touchstart',e=>{if(e.touches.length===1)start(e.target,e.touches[0].clientX,e.touches[0].clientY)},{passive:true});
+  document.addEventListener('touchmove',e=>{const t=e.touches[0];if(t&&move(t.clientX,t.clientY))e.preventDefault()},{passive:false});
+  document.addEventListener('touchend',end);document.addEventListener('touchcancel',end);
+  rowsEl.addEventListener('mousedown',e=>start(e.target,e.clientX,e.clientY));
+  window.addEventListener('mousemove',e=>move(e.clientX,e.clientY));window.addEventListener('mouseup',end);
+  rowsEl.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('.clip'))e.preventDefault()});
+}
+
 $('#pickVideo').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],true);e.target.value=''};
 $('#addVideo').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],false);e.target.value=''};
 $('#clearVideo').onclick=()=>{addFiles([],true);renderPieces();results=[];renderResults()};
@@ -304,8 +328,7 @@ function renderPieces(){
     o.pieces.map(p=>{const c=C(p.key),f=files[p.fid];const src=c.from?pieceByKey(c.from):null;
       return `<button class="pc" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${still(f)}<span class="t">${p.label}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
   box.querySelectorAll('.pc').forEach(b=>b.onclick=()=>openSheet(b.dataset.k,+b.dataset.r));
-  if(window.Sortable)box.querySelectorAll('.strip').forEach(st=>Sortable.create(st,{animation:150,delay:180,delayOnTouchOnly:true,ghostClass:'ghost',
-    onEnd:()=>{ord[st.dataset.ok]=[...st.children].map(b=>+b.dataset.bi);renderPieces()}}));
+
   const lens=outs.map(o=>outLen(o.pieces));
   renderMusT();
   $('#lenInfo').textContent=`Получится роликов: ${outs.length}. Длина каждого — от ${fmt(Math.min(...lens))} до ${fmt(Math.max(...lens))}. Переход не укорачивает ролик.`;
@@ -322,7 +345,6 @@ function openSheet(key,ri){
   ${src?slider('sf','Звук кусочка '+src.label,c.fvol)+slider('sv','Свой звук',c.vol)+'<div class="btns" style="margin-top:6px"><button class="btn sm" id="own">Вернуть свой звук</button></div>'
        :slider('sv','Громкость',c.vol)+'<div class="btns" style="margin-top:6px"><button class="btn sm" data-v="0">Без звука</button><button class="btn sm" data-v="50">50%</button><button class="btn sm" data-v="100">100%</button></div>'}
   <div class="field"><div class="lab">Скопировать этот звук на кусочек</div><div class="targets">${others.map(o=>`<button class="btn sm" data-t="${o.key}">${o.label}</button>`).join('')}</div></div>
-  ${mine.length?`<div class="field"><div class="lab">Поменять местами с кусочком</div><div class="targets">${mine.map(o=>`<button class="btn sm" data-s="${o.key}">${o.label}</button>`).join('')}</div></div>`:''}
   <div class="msg" id="sMsg" hidden></div>
   <button class="btn big" id="sClose" style="margin-top:16px">Готово</button>`;
   const bind=(id,prop)=>{const el=$('#'+id);if(!el)return;el.oninput=e=>{c[prop]=+e.target.value;$('#'+id+'v').textContent=c[prop]+'%';if(prev.lv&&prev.lv[prop])prev.lv[prop].gain.value=c[prop]/100}};
