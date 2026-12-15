@@ -165,7 +165,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <div class="lab">Плавный переход <span id="trVal">0,5 с</span></div>
 <input type="range" id="tr" min="0" max="1" step="0.1" value="0.5">
 </div>
-<p class="hint" id="lenInfo">Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик.</p>
+<p class="hint" id="lenInfo">Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик, кроме режима «Брать целиком».</p>
 </section>
 
 <section class="panel">
@@ -301,7 +301,7 @@ $('#clearVideo').onclick=()=>{addFiles([],true);renderPieces();results=[];render
 
 /* ---------- режим и кусочки ---------- */
 document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=()=>{mode=r.value;renderPieces()});
-$('#tr').oninput=e=>{TR=+e.target.value;$('#trVal').textContent=fmt(TR)};
+$('#tr').oninput=e=>{TR=+e.target.value;$('#trVal').textContent=fmt(TR)};$('#tr').onchange=()=>renderPieces();
 
 function outputsOf(r){
   const base=mode==='full'?[r.map((id,i)=>({fid:id,start:0,len:files[id].dur,key:id+':0',label:String(i+1),part:0,bi:i}))]
@@ -312,7 +312,11 @@ function outputsOf(r){
 function swapPieces(ri,a,b){const o=outputsOf(rows[ri]).find(o=>o.some(p=>p.key===a)&&o.some(p=>p.key===b));if(!o)return;
   const ix=o.map(p=>p.bi),pa=o.findIndex(p=>p.key===a),pb=o.findIndex(p=>p.key===b);[ix[pa],ix[pb]]=[ix[pb],ix[pa]];ord[o[0].ok]=ix}
 const C=k=>cfg[k]||(cfg[k]={vol:100,from:null,fvol:100});
-const outLen=o=>o.reduce((s,p)=>s+p.len,0);
+function plan(ps){const n=ps.length,D=n>1?Math.min(TR,...ps.map(p=>p.len/2)):0,pre=Array(n).fill(0),post=Array(n).fill(0),shrink=Array(n).fill(0),T=[];
+  if(D>0)for(let j=1;j<n;j++){const a=ps[j-1],b=ps[j],fa=files[a.fid];
+    if(a.start+a.len+D<=fa.dur-0.05)post[j-1]=D;else if(b.start-D>=0)pre[j]=D;else shrink[j]=D}
+  let acc=0;ps.forEach((p,i)=>{acc-=shrink[i];T.push(acc);acc+=p.len});return{T,pre,post,shrink,D,total:acc}}
+const outLen=o=>o.length?plan(o).total:0;
 function allOutputs(){return rows.flatMap((r,ri)=>outputsOf(r).map((o,oi)=>({ri,oi,pieces:o})))}
 function maxLen(){const o=allOutputs();return o.length?Math.max(...o.map(x=>outLen(x.pieces))):12}
 const outKey=o=>(o.ri+1)+'-'+(o.oi+1);
@@ -342,7 +346,7 @@ function pieceByKey(k){for(const r of rows)for(const o of outputsOf(r))for(const
 
 function renderPieces(){
   const box=$('#pieces'),outs=allOutputs();
-  if(!outs.length){box.innerHTML='<div class="empty">Появится после выбора видео</div>';$('#lenInfo').textContent='Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик.';drawWave();return}
+  if(!outs.length){box.innerHTML='<div class="empty">Появится после выбора видео</div>';$('#lenInfo').textContent='Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик, кроме режима «Брать целиком».';drawWave();return}
   box.innerHTML=outs.map(o=>`<div class="out"><h3>Тройка ${o.ri+1} · ${mode==='full'?'ролик целиком':o.oi===0?'ролик из первых половинок':'ролик из вторых половинок'} · ${fmt(outLen(o.pieces))}</h3><div class="strip" data-ok="${o.pieces[0].ok}">`+
     o.pieces.map(p=>{const c=C(p.key),f=files[p.fid];const src=c.from?pieceByKey(c.from):null;
       return `<button class="pc${c.muted?' muted':''}" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${still(f)}<span class="t">${p.label}</span><span class="mute" aria-label="Звук вкл/выкл">${c.muted?'🔇':'🔊'}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
@@ -350,7 +354,7 @@ function renderPieces(){
 
   const lens=outs.map(o=>outLen(o.pieces));
   renderMusT();
-  $('#lenInfo').textContent=`Получится роликов: ${outs.length}. Длина каждого — от ${fmt(Math.min(...lens))} до ${fmt(Math.max(...lens))}. Переход не укорачивает ролик.`;
+  $('#lenInfo').textContent=`Получится роликов: ${outs.length}. Длина каждого — от ${fmt(Math.min(...lens))} до ${fmt(Math.max(...lens))} с учётом переходов.`;
   drawWave();
 }
 
@@ -392,10 +396,12 @@ async function playPreview(p){stopPreview();stopWin();player.pause();if(playingI
   if(b)b.textContent='❚❚ Стоп';prevTimer=setTimeout(stopPreview,p.len*1000+150)}
 function restartPreview(p){if(prev.length)playPreview(p)}
 async function preload(pieces){for(const p of pieces){await audioOf(p.fid);const c=C(p.key);if(c.from){const sp=pieceByKey(c.from);if(sp)await audioOf(sp.fid)}}}
-function pieceSources(a,dest,p,st,live){const c=C(p.key),list=[],lv={};if(c.muted){list.lv=lv;return list}
+function pieceSources(a,dest,p,st,live,fi=.04,fo=.04,pre=0,post=0){const c=C(p.key),list=[],lv={};if(c.muted){list.lv=lv;return list}
   const add=(sp,vol,tag)=>{const buf=audioBufs[sp.fid];if(!buf||(vol<=0&&!live))return;const s=a.createBufferSource(),env=a.createGain(),lvl=a.createGain(),len=Math.min(p.len,sp.len);
-    s.buffer=buf;env.gain.setValueAtTime(0,st);env.gain.linearRampToValueAtTime(1,st+.04);env.gain.setValueAtTime(1,st+len-.04);env.gain.linearRampToValueAtTime(0,st+len);
-    lvl.gain.value=vol/100;s.connect(env).connect(lvl).connect(dest);s.start(st,sp.start,len);list.push(s);lv[tag]=lvl};
+    const pr=Math.max(0,Math.min(pre,sp.start)),po=Math.max(0,Math.min(post,buf.duration-(sp.start+len))),b0=st-pr,dur=len+pr+po;
+    const f1=Math.max(.04,Math.min(fi,dur/2)),f2=Math.max(.04,Math.min(fo,dur/2));
+    s.buffer=buf;env.gain.setValueAtTime(0,b0);env.gain.linearRampToValueAtTime(1,b0+f1);env.gain.setValueAtTime(1,b0+dur-f2);env.gain.linearRampToValueAtTime(0,b0+dur);
+    lvl.gain.value=vol/100;s.connect(env).connect(lvl).connect(dest);s.start(b0,sp.start-pr,dur);list.push(s);lv[tag]=lvl};
   add(p,c.vol,'vol');if(c.from){const sp=pieceByKey(c.from);if(sp)add(sp,c.fvol,'fvol')}list.lv=lv;return list}
 function closeSheet(){stopPreview();$('#sheetBg').hidden=true;renderPieces()}
 $('#sheetBg').onclick=e=>{if(e.target.id==='sheetBg')closeSheet()};
@@ -509,7 +515,7 @@ function renderPieceVols(){const box=$('#pieceVols'),outs=selOuts();if(!winSrc)$
 async function playWindow(){if(!chosenBuf)return;stopWin();player.pause();playingId=null;renderLib();const a=AC();await a.resume();
   const o=curOut();if(o){$('#playWin').textContent='Загружаю звук…';await preload(o.pieces)}
   const st=a.currentTime+.08,s=a.createBufferSource(),g=a.createGain(),L=tLen();s.buffer=chosenBuf;g.gain.value=musicVol/100;s.connect(g).connect(a.destination);winGain=g;winT0=st;s.start(st,musicStart,L);
-  if(o){let acc=0;for(const p of o.pieces){const l=pieceSources(a,a.destination,p,st+acc,true);winParts.push(...l);winLv[p.key]=l.lv;acc+=p.len}}
+  if(o){const ps=o.pieces,P=plan(ps);ps.forEach((p,i)=>{const l=pieceSources(a,a.destination,p,st+P.T[i],true,i?P.D:.04,i<ps.length-1?P.D:.04,P.pre[i],P.post[i]);winParts.push(...l);winLv[p.key]=l.lv})}
   s.onended=()=>{if(winSrc===s){stopWin();drawWave()}};winSrc=s;$('#playWin').textContent='❚❚ Стоп';loop()}
 $('#undoWin').onclick=()=>{if(!undoStack.length)return;musicStart=undoStack.pop();updUndo();saveTarget();drawWave();if(winSrc){stopWin();playWindow()}};
 $('#playWin').onclick=()=>{if(winSrc)stopWin();else playWindow()};
@@ -567,16 +573,15 @@ const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9
 async function audioOf(fid){if(fid in audioBufs)return audioBufs[fid];try{audioBufs[fid]=await decode(await files[fid].file.arrayBuffer())}catch(e){audioBufs[fid]=null}return audioBufs[fid]}
 
 async function renderOutput(pieces,onProg,mm,mbuf){
-  const a=AC();await a.resume();
-  for(let i=0;i<pieces.length;i++){const v=vids[i],p=pieces[i];if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}v.pause();v.currentTime=p.start+0.01;await once(v,'seeked',5000)}
-  let vw=vids[0].videoWidth||1080,vh=vids[0].videoHeight||1920;const k=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*k/2)*2;vh=Math.round(vh*k/2)*2;
+  const a=AC();await a.resume();const P=plan(pieces),T=P.T,D=P.D,total=P.total,n=pieces.length;
+  const sAt=pieces.map((p,k)=>T[k]-P.pre[k]),eAt=pieces.map((p,k)=>T[k]+p.len+P.post[k]),fS=pieces.map((p,k)=>P.pre[k]?T[k]-P.pre[k]:T[k]);
+  for(let k=0;k<n;k++){const v=vids[k],p=pieces[k];if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}v.pause();v.currentTime=p.start-P.pre[k]+0.01;await once(v,'seeked',5000)}
+  let vw=vids[0].videoWidth||1080,vh=vids[0].videoHeight||1920;const kk=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*kk/2)*2;vh=Math.round(vh*kk/2)*2;
   const cv=document.createElement('canvas');cv.width=vw;cv.height=vh;const g=cv.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
-  const fz=document.createElement('canvas');fz.width=vw;fz.height=vh;const fg=fz.getContext('2d');
   const draw=v=>{const sw=v.videoWidth,sh=v.videoHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h)};
-  const T=[];let acc=0;pieces.forEach(p=>{T.push(acc);acc+=p.len});const total=acc;
   await preload(pieces);
   const dest=a.createMediaStreamDestination(),t0=a.currentTime+0.6;
-  for(let i=0;i<pieces.length;i++)pieceSources(a,dest,pieces[i],t0+T[i]);
+  for(let k=0;k<n;k++)pieceSources(a,dest,pieces[k],t0+T[k],false,k?D:.04,k<n-1?D:.04,P.pre[k],P.post[k]);
   if(mbuf&&mm.vol>0){const s=a.createBufferSource(),gn=a.createGain(),v=mm.vol/100,f=Math.min(MUSIC_FADE,total/2);s.buffer=mbuf;
     gn.gain.setValueAtTime(v,t0);gn.gain.setValueAtTime(v,t0+total-f);gn.gain.linearRampToValueAtTime(0,t0+total);s.connect(gn).connect(dest);s.start(t0,mm.start,total)}
   const stream=new MediaStream([...cv.captureStream(24).getVideoTracks(),...dest.stream.getAudioTracks()]);
@@ -584,18 +589,20 @@ async function renderOutput(pieces,onProg,mm,mbuf){
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   draw(vids[0]);
   return new Promise(res=>{
-    let cur=-1,started=false;
+    let started=false;const on=Array(n).fill(false),off=Array(n).fill(false);
+    const warm=k=>{if(k>=n)return;setTimeout(async()=>{if(on[k])return;const v=vids[k];try{await v.play();await new Promise(r=>setTimeout(r,200))}catch(e){}if(on[k])return;v.pause();v.currentTime=pieces[k].start-P.pre[k]+0.01},400)};
     rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());res(new Blob(chunks,{type:rec.mimeType||mime||'video/mp4'}))};
     const tick=()=>{const t=a.currentTime-t0;
       if(t<0){draw(vids[0]);requestAnimationFrame(tick);return}
       if(!started){started=true;rec.start(250)}
       if(t>=total){vids.forEach(v=>v.pause());if(rec.state!=='inactive')rec.stop();return}
-      let i=0;while(i<T.length-1&&t>=T[i+1])i++;
-      if(i!==cur){if(cur>=0){fg.drawImage(cv,0,0);vids[cur].pause()}cur=i;vids[i].play().catch(()=>{});
-        const n=i+1;if(n<pieces.length)setTimeout(async()=>{const v=vids[n];try{await v.play();await new Promise(r=>setTimeout(r,200))}catch(e){}v.pause();v.currentTime=pieces[n].start+0.01},Math.min(400,Math.max(0,pieces[i].len*1000-900)))}
-      const into=t-T[i];
-      if(i>0&&TR>0&&into<TR){const x=into/TR;g.globalAlpha=1;g.drawImage(fz,0,0);g.globalAlpha=x*x*(3-2*x);draw(vids[i]);g.globalAlpha=1}else draw(vids[i]);
-      onProg(t/total);requestAnimationFrame(tick)};
+      let first=true;
+      for(let k=0;k<n;k++){
+        if(t>=sAt[k]&&t<eAt[k]){if(!on[k]){on[k]=true;vids[k].play().catch(()=>{});warm(k+1)}
+          let x=1;if(k>0&&D>0)x=Math.max(0,Math.min(1,(t-fS[k])/D));
+          g.globalAlpha=first?1:x*x*(3-2*x);draw(vids[k]);first=false}
+        else if(t>=eAt[k]&&on[k]&&!off[k]){off[k]=true;vids[k].pause()}}
+      g.globalAlpha=1;onProg(t/total);requestAnimationFrame(tick)};
     requestAnimationFrame(tick);
   });
 }
