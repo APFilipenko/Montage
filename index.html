@@ -493,15 +493,19 @@ const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 }
 let winSrc=null;
 let winParts=[],winGain=null,winLv={};
-const winLabel=()=>musSel.length!==1?'▶ Прослушать кусок':'▶ Прослушать ролик с музыкой';
+const winLabel=()=>!musSel.length?'▶ Прослушать кусок':'▶ Прослушать ролик с музыкой';
 function stopWin(){if(winSrc){try{winSrc.stop()}catch(e){}winSrc=null}winParts.forEach(x=>{try{x.stop()}catch(e){}});winParts=[];winGain=null;winLv={};$('#playWin').textContent=winLabel()}
-const curOut=()=>musSel.length!==1?null:allOutputs().find(o=>outKey(o)===musSel[0]);
-function renderPieceVols(){const box=$('#pieceVols'),o=curOut();if(!winSrc)$('#playWin').textContent=winLabel();
-  if(!o){box.innerHTML='<p class="hint">'+(musSel.length>1?'Громкость кусочков видна, когда отмечен один ролик.':'Выбери ролик в списке выше, и здесь появится громкость его кусочков, чтобы подогнать музыку и звук природы вместе.')+'</p>';return}
-  box.innerHTML='<div class="pvh">Звук кусочков ролика '+musSel[0]+'</div>'+o.pieces.map(p=>{const c=C(p.key),src=c.from?pieceByKey(c.from):null,prop=src?'fvol':'vol';
-    return `<div class="field"><div class="lab">Кусочек ${p.label}${src?' (звук '+src.label+')':''} <span id="pv_${p.key.replace(':','_')}">${c[prop]}%</span></div><input type="range" min="0" max="100" step="5" value="${c[prop]}" data-pk="${p.key}" data-pp="${prop}"></div>`}).join('');
-  box.querySelectorAll('[data-pk]').forEach(r=>{r.oninput=()=>{const k=r.dataset.pk,pp=r.dataset.pp,c=C(k);c[pp]=+r.value;$('#pv_'+k.replace(':','_')).textContent=c[pp]+'%';
-    const g=winLv[k]&&winLv[k][pp];if(g)g.gain.value=c[pp]/100};r.onchange=()=>renderPieces()})}
+const selOuts=()=>allOutputs().filter(o=>musSel.includes(outKey(o)));
+const curOut=()=>selOuts()[0]||null;
+const effProp=k=>C(k).from?'fvol':'vol';
+function renderPieceVols(){const box=$('#pieceVols'),outs=selOuts();if(!winSrc)$('#playWin').textContent=winLabel();
+  if(!outs.length){box.innerHTML='<p class="hint">Выбери ролики в списке выше, и здесь появится громкость их частей, чтобы подогнать музыку и звук природы вместе.</p>';return}
+  const n=Math.max(...outs.map(o=>o.pieces.length)),parts=[];
+  for(let i=0;i<n;i++){const ps=outs.map(o=>o.pieces[i]).filter(Boolean);parts.push(ps)}
+  box.innerHTML='<div class="pvh">Звук частей</div>'+parts.map((ps,i)=>{const v=C(ps[0].key)[effProp(ps[0].key)];
+    return `<div class="field"><div class="lab">Часть ${i+1} (${ps.map(p=>p.label).join(', ')}) <span id="pv_${i}">${v}%</span></div><input type="range" min="0" max="100" step="5" value="${v}" data-pi="${i}"></div>`}).join('');
+  box.querySelectorAll('[data-pi]').forEach(r=>{const ps=parts[+r.dataset.pi];r.oninput=()=>{const v=+r.value;$('#pv_'+r.dataset.pi).textContent=v+'%';
+    ps.forEach(p=>{const pp=effProp(p.key);C(p.key)[pp]=v;const g=winLv[p.key]&&winLv[p.key][pp];if(g)g.gain.value=v/100})};r.onchange=()=>renderPieces()})}
 async function playWindow(){if(!chosenBuf)return;stopWin();player.pause();playingId=null;renderLib();const a=AC();await a.resume();
   const o=curOut();if(o){$('#playWin').textContent='Загружаю звук…';await preload(o.pieces)}
   const st=a.currentTime+.08,s=a.createBufferSource(),g=a.createGain(),L=tLen();s.buffer=chosenBuf;g.gain.value=musicVol/100;s.connect(g).connect(a.destination);winGain=g;winT0=st;s.start(st,musicStart,L);
