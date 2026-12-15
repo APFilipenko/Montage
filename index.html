@@ -202,7 +202,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <h2><b>5</b>Готовые ролики</h2>
 <button class="btn primary big" id="renderAll">Сделать все ролики</button>
 <div class="prog" id="prog" hidden><div class="bar"><i id="progBar"></i></div><span id="progTxt"></span></div>
-<p class="hint">Ролики собираются в реальном времени, поэтому пока идёт монтаж, не сворачивай страницу и не гаси экран.</p>
+<p class="hint">Ролики собираются кадр за кадром, поэтому пока идёт монтаж, не сворачивай страницу и не гаси экран.</p>
 <div class="reshead" id="resHead" hidden><label><input type="checkbox" id="checkAll">Выбрать все</label><button class="btn primary sm" id="saveSel">Сохранить отмеченные в галерею</button></div>
 <p class="hint" id="saveHint">При сохранении откроется меню «Поделиться»: нажми «Сохранить видео», и все отмеченные ролики уйдут в галерею.</p>
 <div class="msg" id="saveMsg" hidden></div>
@@ -215,6 +215,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <div id="stage"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -572,7 +573,7 @@ const vids=[0,1,2].map(()=>{const v=document.createElement('video');v.muted=true
 const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
 async function audioOf(fid){if(fid in audioBufs)return audioBufs[fid];try{audioBufs[fid]=await decode(await files[fid].file.arrayBuffer())}catch(e){audioBufs[fid]=null}return audioBufs[fid]}
 
-async function renderOutput(pieces,onProg,mm,mbuf){
+async function renderRealtime(pieces,onProg,mm,mbuf){
   const a=AC();await a.resume();const P=plan(pieces),T=P.T,D=P.D,total=P.total,n=pieces.length;
   const sAt=pieces.map((p,k)=>T[k]-P.pre[k]),eAt=pieces.map((p,k)=>T[k]+p.len+P.post[k]),fS=pieces.map((p,k)=>P.pre[k]?T[k]-P.pre[k]:T[k]);
   for(let k=0;k<n;k++){const v=vids[k],p=pieces[k];if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}v.pause();v.currentTime=p.start-P.pre[k]+0.01;await once(v,'seeked',5000)}
@@ -607,19 +608,67 @@ async function renderOutput(pieces,onProg,mm,mbuf){
   });
 }
 
+/* ---------- покадровая сборка: каждый кадр ровно через 1/24 с, без пропусков и повторов ---------- */
+const FPS=24;let usedRT=false;
+const canOffline=()=>!!(window.VideoEncoder&&window.AudioEncoder&&window.AudioData&&window.VideoFrame&&window.Mp4Muxer&&(window.OfflineAudioContext||window.webkitOfflineAudioContext));
+async function pickCodec(w,h){for(const c of ['avc1.640033','avc1.640028','avc1.4d0033','avc1.4d0028','avc1.42e033','avc1.42e028']){
+  try{const r=await VideoEncoder.isConfigSupported({codec:c,width:w,height:h,bitrate:16e6,framerate:FPS});if(r&&r.supported)return c}catch(e){}}return null}
+async function renderOutput(pieces,onProg,mm,mbuf){
+  if(canOffline()){try{const b=await renderOffline(pieces,onProg,mm,mbuf);if(b)return b}catch(e){console.warn('offline render failed',e)}}
+  usedRT=true;return renderRealtime(pieces,onProg,mm,mbuf)}
+async function renderOffline(pieces,onProg,mm,mbuf){
+  const P=plan(pieces),T=P.T,D=P.D,total=P.total,n=pieces.length,N=Math.max(1,Math.round(total*FPS));
+  for(let k=0;k<n;k++){const v=vids[k],p=pieces[k];v.pause();if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}}
+  let vw=vids[0].videoWidth||1080,vh=vids[0].videoHeight||1920;const kk=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*kk/2)*2;vh=Math.round(vh*kk/2)*2;
+  const codec=await pickCodec(vw,vh);if(!codec)return null;
+  // звук: заранее сводим весь ролик
+  await preload(pieces);const SR=48000,OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext,oac=new OAC(2,Math.ceil(total*SR)+SR/10,SR);
+  for(let k=0;k<n;k++)pieceSources(oac,oac.destination,pieces[k],T[k],false,k?D:.04,k<n-1?D:.04,P.pre[k],P.post[k]);
+  if(mbuf&&mm.vol>0){const s=oac.createBufferSource(),gn=oac.createGain(),v=mm.vol/100,f=Math.min(MUSIC_FADE,total/2);s.buffer=mbuf;
+    gn.gain.setValueAtTime(v,0);gn.gain.setValueAtTime(v,total-f);gn.gain.linearRampToValueAtTime(0,total);s.connect(gn).connect(oac.destination);s.start(0,mm.start,total)}
+  const abuf=await oac.startRendering();
+  // упаковка в mp4
+  const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:vw,height:vh,frameRate:FPS},audio:{codec:'aac',numberOfChannels:2,sampleRate:SR},fastStart:'in-memory',firstTimestampBehavior:'offset'});
+  let err=null;
+  const ve=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{err=e}});
+  ve.configure({codec,width:vw,height:vh,bitrate:16e6,framerate:FPS,avc:{format:'avc'}});
+  const cv=document.createElement('canvas');cv.width=vw;cv.height=vh;const g=cv.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  const draw=v=>{const sw=v.videoWidth,sh=v.videoHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h)};
+  const seekTo=async(v,tt)=>{if(Math.abs(v.currentTime-tt)<0.001)return;v.currentTime=tt;await once(v,'seeked',3000)};
+  const sAt=pieces.map((p,k)=>T[k]-P.pre[k]),eAt=pieces.map((p,k)=>T[k]+p.len+P.post[k]),fS=pieces.map((p,k)=>P.pre[k]?T[k]-P.pre[k]:T[k]);
+  for(let f=0;f<N;f++){if(err)throw err;const t=f/FPS;
+    g.fillStyle='#000';g.fillRect(0,0,vw,vh);let first=true;
+    for(let k=0;k<n;k++){if(t<sAt[k]||t>=eAt[k])continue;const p=pieces[k],v=vids[k];
+      await seekTo(v,Math.max(0,Math.min((files[p.fid].dur||1e9)-0.02,p.start+(t-T[k])+0.004)));
+      let x=1;if(k>0&&D>0)x=Math.max(0,Math.min(1,(t-fS[k])/D));
+      g.globalAlpha=first?1:x*x*(3-2*x);draw(v);first=false}
+    g.globalAlpha=1;
+    const fr=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});ve.encode(fr,{keyFrame:f%(FPS*2)===0});fr.close();
+    while(ve.encodeQueueSize>3)await new Promise(r=>setTimeout(r,4));
+    onProg(f/N*0.97)}
+  await ve.flush();if(err)throw err;
+  const ae=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>{err=e}});
+  ae.configure({codec:'mp4a.40.2',sampleRate:SR,numberOfChannels:2,bitrate:192000});
+  const L=Math.min(abuf.length,Math.round(total*SR)),c0=abuf.getChannelData(0),c1=abuf.numberOfChannels>1?abuf.getChannelData(1):c0,step=8192;
+  for(let o=0;o<L;o+=step){const m=Math.min(step,L-o),d=new Float32Array(m*2);d.set(c0.subarray(o,o+m),0);d.set(c1.subarray(o,o+m),m);
+    const ad=new AudioData({format:'f32-planar',sampleRate:SR,numberOfFrames:m,numberOfChannels:2,timestamp:Math.round(o/SR*1e6),data:d});ae.encode(ad);ad.close()}
+  await ae.flush();if(err)throw err;
+  muxer.finalize();onProg(1);
+  return new Blob([muxer.target.buffer],{type:'video/mp4'})}
+
 $('#renderAll').onclick=async()=>{
   const outs=allOutputs().filter(o=>o.pieces.every(p=>files[p.fid].dur>0));
   if(!outs.length){flash('Сначала выбери видео');return}
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){flash('Этот браузер не умеет записывать видео. Обнови iOS или открой в Safari.');return}
   stopWin();player.pause();playingId=null;renderLib();
   const btn=$('#renderAll');btn.disabled=true;$('#prog').hidden=false;
-  results.forEach(r=>URL.revokeObjectURL(r.url));results=[];renderResults();
-  const ext=(mime||'video/mp4').includes('webm')?'webm':'mp4';
+  results.forEach(r=>URL.revokeObjectURL(r.url));results=[];renderResults();usedRT=false;
+  const ext=canOffline()||!(mime||'video/mp4').includes('webm')?'mp4':'webm';
   for(let n=0;n<outs.length;n++){const o=outs[n],name=`Ролик ${o.ri+1}-${o.oi+1}.${ext}`;
     const mm=musOf(outKey(o)),mbuf=await getBuf(mm.id);
     const blob=await renderOutput(o.pieces,f=>{$('#progBar').style.width=((n+Math.min(1,f))/outs.length*100)+'%';$('#progTxt').textContent=`Собираю ролик ${n+1} из ${outs.length}`},mm,mbuf);
     results.push({name,blob,url:URL.createObjectURL(blob),checked:true});renderResults()}
-  $('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length;btn.disabled=false;
+  $('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length+(usedRT?'. Собрано в реальном времени: этот браузер не умеет покадровую сборку, кадры могут дёргаться.':'');btn.disabled=false;
 };
 function renderResults(){
   $('#resHead').hidden=!results.length;
