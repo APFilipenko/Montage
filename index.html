@@ -579,7 +579,7 @@ async function renderOutput(pieces,onProg,mm,mbuf){
   for(let i=0;i<pieces.length;i++)pieceSources(a,dest,pieces[i],t0+T[i]);
   if(mbuf&&mm.vol>0){const s=a.createBufferSource(),gn=a.createGain(),v=mm.vol/100,f=Math.min(MUSIC_FADE,total/2);s.buffer=mbuf;
     gn.gain.setValueAtTime(v,t0);gn.gain.setValueAtTime(v,t0+total-f);gn.gain.linearRampToValueAtTime(0,t0+total);s.connect(gn).connect(dest);s.start(t0,mm.start,total)}
-  const stream=new MediaStream([...cv.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
+  const stream=new MediaStream([...cv.captureStream(24).getVideoTracks(),...dest.stream.getAudioTracks()]);
   const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:16e6}:{}),chunks=[];
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   draw(vids[0]);
