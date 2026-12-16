@@ -444,7 +444,8 @@ $('#plDel').onclick=()=>{const old=plSel;if(!old)return;stopPreview();
 async function putTrack(name,type,blob,pls){const t={name,type,blob,pls:pls||(plSel?[plSel]:[])};try{await tx('readwrite',s=>s.add(t))}catch(e){t.id='m'+(++seq);tracks.push(t)}}
 
 $('#addTracks').onchange=async e=>{const l=[...e.target.files];e.target.value='';if(!l.length)return;
-  for(const f of l)await putTrack(f.name,f.type,f);await loadTracks();$('#libBanner').hidden=false};
+  let added=0,skipped=0;for(const f of l){if(tracks.some(t=>t.name===f.name&&t.blob.size===f.size)){skipped++;continue}await putTrack(f.name,f.type,f);await loadTracks();added++}
+  if(added)$('#libBanner').hidden=false;if(skipped){$('#libBanner').hidden=true;alertBox(skipped===1?'Этот трек уже есть в библиотеке, второй раз не добавлен':'Уже есть в библиотеке, не добавлены: '+skipped)}};
 $('#bannerSave').onclick=()=>{$('#libBanner').hidden=true;saveLibrary()};
 $('#bannerLater').onclick=()=>{$('#libBanner').hidden=true};
 $('#saveLib').onclick=saveLibrary;
