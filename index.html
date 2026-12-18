@@ -47,6 +47,10 @@ h2 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius
 .pc video{opacity:.75}
 .clip img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .clip .n{position:absolute;left:6px;top:6px;background:var(--acc);color:#fff;font-weight:800;font-size:13px;border-radius:7px;padding:1px 7px}
+.clip .mir{position:absolute;right:4px;top:4px;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;font-size:17px;line-height:1}
+.clip.flip .mir{background:var(--acc)}
+.clip.flip img,.pc.flip img,.pv video.flip{transform:scaleX(-1)}
+.pv video{width:100%;max-height:70svh;border-radius:12px;background:#000;display:block;margin-top:8px}
 .clip .d{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;border-radius:6px;padding:1px 6px}
 .clip.ghost{opacity:.35}
 .clip.chosen{outline:3px solid var(--acc)}
@@ -268,7 +272,7 @@ function renderRows(){
   if(!rows.length){box.innerHTML='<div class="empty">Пока нет видео</div>';return}
   let n=0;
   box.innerHTML=rows.map((r,ri)=>`<div class="rowbox"><h3>Тройка ${ri+1}${r.length<3?' (неполная)':''}</h3><ul class="clips" data-r="${ri}">`+
-    r.map(id=>{n++;const f=files[id];return `<li class="clip" data-id="${id}">${still(f)}<span class="n">${n}</span><span class="d">${f.dur?fmt(f.dur):'…'}</span></li>`}).join('')+'</ul></div>').join('');
+    r.map(id=>{n++;const f=files[id];return `<li class="clip${f.mirror?' flip':''}" data-id="${id}">${still(f)}<span class="n">${n}</span><span class="mir" aria-label="Отзеркалить">⇆</span><span class="d">${f.dur?fmt(f.dur):'…'}</span></li>`}).join('')+'</ul></div>').join('');
 }
 /* перетаскивание: держишь палец, тащишь на другой элемент */
 function dragDrop(root,sel,onDrop,onHold){let cand=null,drag=null,suppress=0;
@@ -295,6 +299,13 @@ function dragDrop(root,sel,onDrop,onHold){let cand=null,drag=null,suppress=0;
 const swapIds=(a,b)=>{const pos=k=>{for(let r=0;r<rows.length;r++){const i=rows[r].indexOf(k);if(i>=0)return[r,i]}return null};
   const pa=pos(a),pb=pos(b);if(!pa||!pb)return;rows[pa[0]][pa[1]]=b;rows[pb[0]][pb[1]]=a;renderRows();renderPieces()};
 dragDrop($('#rows'),'.clip',(a,b)=>swapIds(a.dataset.id,b.dataset.id));
+$('#rows').addEventListener('click',e=>{const li=e.target.closest&&e.target.closest('.clip');if(!li)return;const f=files[li.dataset.id];if(!f)return;
+  if(e.target.closest('.mir')){f.mirror=!f.mirror;renderRows();renderPieces();return}
+  const num=li.querySelector('.n').textContent;
+  $('#sheet').innerHTML=`<h3>Видео ${num}</h3><p class="sub">${fmt(f.dur||0)}${f.mirror?' · отзеркалено':''}</p><div class="pv"><video src="${f.url}" class="${f.mirror?'flip':''}" controls playsinline autoplay></video></div><button class="btn big" id="sClose" style="margin-top:14px">Закрыть</button>`;
+  $('#sheetBg').hidden=false;const v=$('#sheet video');try{v.play().catch(()=>{})}catch(_){}
+  const close=()=>{try{v.pause()}catch(_){}v.removeAttribute('src');try{v.load()}catch(_){}$('#sheetBg').hidden=true;$('#sheetBg').onclick=ev=>{if(ev.target.id==='sheetBg')closeSheet()}};
+  $('#sClose').onclick=close;$('#sheetBg').onclick=ev=>{if(ev.target.id==='sheetBg')close()}});
 dragDrop($('#pieces'),'.pc',(a,b)=>copySound(a.dataset.k,b.dataset.k),li=>{const k=li.dataset.k,c=C(k),p=pieceByKey(k);if(c.from){c.from=null;c.vol=100;stopPreview();renderPieces();pMsg('У кусочка '+p.label+' снова свой звук')}else pMsg('У кусочка '+p.label+' и так свой звук')});
 
 $('#pickVideo').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],true);e.target.value=''};
@@ -351,7 +362,7 @@ function renderPieces(){
   if(!outs.length){box.innerHTML='<div class="empty">Появится после выбора видео</div>';$('#lenInfo').textContent='Режим выбирается один раз и действует на все тройки. Переход не укорачивает ролик, кроме режима «Брать целиком».';drawWave();return}
   box.innerHTML=outs.map(o=>`<div class="out"><h3>Тройка ${o.ri+1} · ${mode==='full'?'ролик целиком':o.oi===0?'ролик из первых половинок':'ролик из вторых половинок'} · ${fmt(outLen(o.pieces))}</h3><div class="strip" data-ok="${o.pieces[0].ok}">`+
     o.pieces.map(p=>{const c=C(p.key),f=files[p.fid];const src=c.from?pieceByKey(c.from):null;
-      return `<button class="pc${c.muted?' muted':''}" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${still(f)}<span class="t">${p.label}</span><span class="mute" aria-label="Звук вкл/выкл">${c.muted?'🔇':'🔊'}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
+      return `<button class="pc${c.muted?' muted':''}${f.mirror?' flip':''}" data-k="${p.key}" data-r="${o.ri}" data-bi="${p.bi}">${still(f)}<span class="t">${p.label}</span><span class="mute" aria-label="Звук вкл/выкл">${c.muted?'🔇':'🔊'}</span>${src?`<span class="f">звук ${src.label}</span>`:''}<span class="v"><i style="width:${src?c.fvol:c.vol}%"></i></span></button>`}).join('')+'</div></div>').join('');
   box.querySelectorAll('.pc').forEach(b=>b.onclick=e=>{if(e.target.closest('.mute')){const c=C(b.dataset.k);c.muted=!c.muted;if(prevKey===b.dataset.k)stopPreview();renderPieces();return}if(prevKey===b.dataset.k)stopPreview();else playPreview(pieceByKey(b.dataset.k))});markPlaying();
 
   const lens=outs.map(o=>outLen(o.pieces));
@@ -581,7 +592,7 @@ async function renderRealtime(pieces,onProg,mm,mbuf){
   for(let k=0;k<n;k++){const v=vids[k],p=pieces[k];if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}v.pause();v.currentTime=p.start-P.pre[k]+0.01;await once(v,'seeked',5000)}
   let vw=vids[0].videoWidth||1080,vh=vids[0].videoHeight||1920;const kk=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*kk/2)*2;vh=Math.round(vh*kk/2)*2;
   const cv=document.createElement('canvas');cv.width=vw;cv.height=vh;const g=cv.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
-  const draw=v=>{const sw=v.videoWidth,sh=v.videoHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h)};
+  const draw=(v,fl)=>{const sw=v.videoWidth,sh=v.videoHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;if(fl){g.save();g.translate(vw,0);g.scale(-1,1)}g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h);if(fl)g.restore()};
   await preload(pieces);
   const dest=a.createMediaStreamDestination(),t0=a.currentTime+0.6;
   for(let k=0;k<n;k++)pieceSources(a,dest,pieces[k],t0+T[k],false,k?D:.04,k<n-1?D:.04,P.pre[k],P.post[k]);
@@ -590,20 +601,20 @@ async function renderRealtime(pieces,onProg,mm,mbuf){
   const stream=new MediaStream([...cv.captureStream(24).getVideoTracks(),...dest.stream.getAudioTracks()]);
   const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:16e6}:{}),chunks=[];
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
-  draw(vids[0]);
+  draw(vids[0],files[pieces[0].fid].mirror);
   return new Promise(res=>{
     let started=false;const on=Array(n).fill(false),off=Array(n).fill(false);
     const warm=k=>{if(k>=n)return;setTimeout(async()=>{if(on[k])return;const v=vids[k];try{await v.play();await new Promise(r=>setTimeout(r,200))}catch(e){}if(on[k])return;v.pause();v.currentTime=pieces[k].start-P.pre[k]+0.01},400)};
     rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());res(new Blob(chunks,{type:rec.mimeType||mime||'video/mp4'}))};
     const tick=()=>{const t=a.currentTime-t0;
-      if(t<0){draw(vids[0]);requestAnimationFrame(tick);return}
+      if(t<0){draw(vids[0],files[pieces[0].fid].mirror);requestAnimationFrame(tick);return}
       if(!started){started=true;rec.start(250)}
       if(t>=total){vids.forEach(v=>v.pause());if(rec.state!=='inactive')rec.stop();return}
       let first=true;
       for(let k=0;k<n;k++){
         if(t>=sAt[k]&&t<eAt[k]){if(!on[k]){on[k]=true;vids[k].play().catch(()=>{});warm(k+1)}
           let x=1;if(k>0&&D>0)x=Math.max(0,Math.min(1,(t-fS[k])/D));
-          g.globalAlpha=first?1:x*x*(3-2*x);draw(vids[k]);first=false}
+          g.globalAlpha=first?1:x*x*(3-2*x);draw(vids[k],files[pieces[k].fid].mirror);first=false}
         else if(t>=eAt[k]&&on[k]&&!off[k]){off[k]=true;vids[k].pause()}}
       g.globalAlpha=1;onProg(t/total);requestAnimationFrame(tick)};
     requestAnimationFrame(tick);
@@ -661,7 +672,7 @@ async function renderOffline(pieces,onProg,mm,mbuf){
   const ve=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{err=e}});
   ve.configure({codec,width:vw,height:vh,bitrate:16e6,framerate:FPS,avc:{format:'avc'}});
   const cv=document.createElement('canvas');cv.width=vw;cv.height=vh;const g=cv.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
-  const draw=v=>{const sw=v.displayWidth,sh=v.displayHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h)};
+  const draw=(v,fl)=>{const sw=v.displayWidth,sh=v.displayHeight;if(!sw)return;const s=Math.max(vw/sw,vh/sh),w=sw*s,h=sh*s;if(fl){g.save();g.translate(vw,0);g.scale(-1,1)}g.drawImage(v,(vw-w)/2,(vh-h)/2,w,h);if(fl)g.restore()};
   const rd=Array(n).fill(null);
   const sAt=pieces.map((p,k)=>T[k]-P.pre[k]),eAt=pieces.map((p,k)=>T[k]+p.len+P.post[k]),fS=pieces.map((p,k)=>P.pre[k]?T[k]-P.pre[k]:T[k]);
   for(let f=0;f<N;f++){if(err)throw err;const t=f/FPS;
@@ -670,7 +681,7 @@ async function renderOffline(pieces,onProg,mm,mbuf){
       if(!rd[k])rd[k]=reader(dms[k],Math.max(0,p.start-P.pre[k]));
       const v=await rd[k].at(Math.max(0,p.start+(t-T[k])));
       let x=1;if(k>0&&D>0)x=Math.max(0,Math.min(1,(t-fS[k])/D));
-      g.globalAlpha=first?1:x*x*(3-2*x);draw(v);first=false}
+      g.globalAlpha=first?1:x*x*(3-2*x);draw(v,files[p.fid].mirror);first=false}
     g.globalAlpha=1;
     const fr=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});ve.encode(fr,{keyFrame:f%(FPS*2)===0});fr.close();
     while(ve.encodeQueueSize>3)await new Promise(r=>setTimeout(r,4));
