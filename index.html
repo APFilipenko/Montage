@@ -50,6 +50,11 @@ h2 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius
 .clip .mir{position:absolute;right:4px;top:4px;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;font-size:17px;line-height:1}
 .clip.flip .mir{background:var(--acc)}
 .clip.flip img,.pc.flip img,.pv video.flip{transform:scaleX(-1)}
+.pvc{display:flex;gap:10px;align-items:center;margin-top:10px}
+.pvc input{flex:1 1 auto;accent-color:var(--acc)}
+.pvc span{font-size:13px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.res .rv{display:block;width:100%;aspect-ratio:9/14;border:0;padding:0;background:#000 center/cover no-repeat;cursor:pointer;position:relative}
+.res .rv::after{content:'▶';position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:28px;text-shadow:0 1px 6px #000}
 .pv video{width:100%;max-height:70svh;border-radius:12px;background:#000;display:block;margin-top:8px}
 .clip .d{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;border-radius:6px;padding:1px 6px}
 .clip.ghost{opacity:.35}
@@ -195,7 +200,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <div class="wavebox" id="waveBox" hidden>
 <div class="nm" id="waveName"></div>
 <canvas id="wave"></canvas>
-<div class="wrow"><button class="btn sm" id="playWin">▶ Прослушать кусок</button><button class="btn sm" id="undoWin" disabled>↶ Вернуть назад</button><span id="winInfo"></span></div>
+<div class="wrow"><button class="btn sm" id="playWin">▶ Прослушать кусок</button><button class="btn sm" id="undoWin" disabled>↶ Вернуть назад</button><button class="btn sm" id="cutWin">✂ Сохранить кусок в файл</button><span id="winInfo"></span></div>
 <div class="field"><div class="lab">Громкость музыки <span id="mvVal">80%</span></div><input type="range" id="mv" min="0" max="100" value="80"></div>
 <div id="pieceVols"></div>
 <p class="hint">Двигай подсвеченное окно по волне: в ролик попадёт то, что внутри.</p>
@@ -208,7 +213,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <div class="prog" id="prog" hidden><div class="bar"><i id="progBar"></i></div><span id="progTxt"></span></div>
 <p class="hint">Ролики собираются кадр за кадром, поэтому пока идёт монтаж, не сворачивай страницу и не гаси экран.</p>
 <div class="reshead" id="resHead" hidden><label><input type="checkbox" id="checkAll">Выбрать все</label><button class="btn primary sm" id="saveSel">Сохранить отмеченные в галерею</button></div>
-<p class="hint" id="saveHint">При сохранении откроется меню «Поделиться»: нажми «Сохранить видео», и все отмеченные ролики уйдут в галерею.</p>
+<p class="hint" id="saveHint">Ролики сохраняются по 10 за раз, чтобы телефону хватило памяти. При сохранении откроется меню «Поделиться»: нажми «Сохранить видео», и все отмеченные ролики уйдут в галерею.</p>
 <div class="msg" id="saveMsg" hidden></div>
 <div class="results" id="results"></div>
 </section>
@@ -302,10 +307,17 @@ dragDrop($('#rows'),'.clip',(a,b)=>swapIds(a.dataset.id,b.dataset.id));
 $('#rows').addEventListener('click',e=>{const li=e.target.closest&&e.target.closest('.clip');if(!li)return;const f=files[li.dataset.id];if(!f)return;
   if(e.target.closest('.mir')){f.mirror=!f.mirror;renderRows();renderPieces();return}
   const num=li.querySelector('.n').textContent;
-  $('#sheet').innerHTML=`<h3>Видео ${num}</h3><p class="sub">${fmt(f.dur||0)}${f.mirror?' · отзеркалено':''}</p><div class="pv"><video src="${f.url}" class="${f.mirror?'flip':''}" controls playsinline autoplay></video></div><button class="btn big" id="sClose" style="margin-top:14px">Закрыть</button>`;
-  $('#sheetBg').hidden=false;const v=$('#sheet video');try{v.play().catch(()=>{})}catch(_){}
-  const close=()=>{try{v.pause()}catch(_){}v.removeAttribute('src');try{v.load()}catch(_){}$('#sheetBg').hidden=true;$('#sheetBg').onclick=ev=>{if(ev.target.id==='sheetBg')closeSheet()}};
-  $('#sClose').onclick=close;$('#sheetBg').onclick=ev=>{if(ev.target.id==='sheetBg')close()}});
+  openPlayer('Видео '+num,fmt(f.dur||0)+(f.mirror?' · отзеркалено':''),f.url,f.mirror)});
+function openPlayer(title,sub,src,flip,onClose){stopPreview();
+  $('#sheet').innerHTML=`<h3>${esc(title)}</h3><p class="sub">${esc(sub)}</p><div class="pv"><video playsinline${flip?' class="flip"':''}></video><div class="pvc"><button class="btn sm" id="pvPlay" aria-label="Пуск или пауза">❚❚</button><input type="range" id="pvSeek" min="0" max="1000" value="0" aria-label="Перемотка"><span id="pvT">0,0 с</span></div></div><button class="btn big" id="sClose" style="margin-top:14px">Закрыть</button>`;
+  $('#sheetBg').hidden=false;const v=$('#sheet video'),pb=$('#pvPlay'),sk=$('#pvSeek');let held=false;v.src=src;
+  const upd=()=>{const d=v.duration||0;if(!held)sk.value=d?v.currentTime/d*1000:0;$('#pvT').textContent=fmt(v.currentTime)+' / '+(d?fmt(d):'…')};
+  v.ontimeupdate=upd;v.onloadedmetadata=upd;v.onplay=()=>{pb.textContent='❚❚'};v.onpause=()=>{pb.textContent='▶'};
+  const toggle=()=>{if(v.paused)v.play().catch(()=>{});else v.pause()};pb.onclick=toggle;v.onclick=toggle;
+  sk.oninput=()=>{held=true;const d=v.duration||0;if(d)v.currentTime=sk.value/1000*d;upd()};sk.onchange=()=>{held=false};
+  v.play().catch(()=>{pb.textContent='▶'});
+  const close=()=>{try{v.pause()}catch(_){}v.removeAttribute('src');try{v.load()}catch(_){}$('#sheetBg').hidden=true;$('#sheetBg').onclick=ev=>{if(ev.target.id==='sheetBg')closeSheet()};if(onClose)onClose()};
+  $('#sClose').onclick=close;$('#sheetBg').onclick=ev=>{if(ev.target.id==='sheetBg')close()}}
 dragDrop($('#pieces'),'.pc',(a,b)=>copySound(a.dataset.k,b.dataset.k),li=>{const k=li.dataset.k,c=C(k),p=pieceByKey(k);if(c.from){c.from=null;c.vol=100;stopPreview();renderPieces();pMsg('У кусочка '+p.label+' снова свой звук')}else pMsg('У кусочка '+p.label+' и так свой звук')});
 
 $('#pickVideo').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],true);e.target.value=''};
@@ -441,9 +453,13 @@ function nameSheet(title,val,done){stopPreview();
   $('#sClose').onclick=()=>{$('#sheetBg').hidden=true}}
 function plSheet(t){stopPreview();
   $('#sheet').innerHTML=`<h3>Плейлисты трека</h3><p class="sub">${esc(t.name.replace(/\.[^.]+$/,''))}</p>${plists.length?plists.map((n,i)=>`<label class="plchk"><input type="checkbox" data-i="${i}"${(t.pls||[]).includes(n)?' checked':''}>${esc(n)}</label>`).join(''):'<p class="hint">Плейлистов пока нет, создай первый.</p>'}
+  ${plSel&&(t.pls||[]).includes(plSel)?`<div class="field"><div class="lab">Перенести из «${esc(plSel)}» в</div><div class="targets">${plists.filter(n=>n!==plSel).map(n=>`<button class="btn sm" data-mv="${esc(n)}">${esc(n)}</button>`).join('')}<button class="btn sm" id="mvNew">+ Новый плейлист</button></div></div>`:''}
   <button class="btn sm" id="plAdd" style="margin-top:12px">+ Новый плейлист</button><button class="btn primary big" id="sClose" style="margin-top:16px">Готово</button>`;
   $('#sheetBg').hidden=false;
   $('#sheet').querySelectorAll('[data-i]').forEach(c=>c.onchange=()=>{const n=plists[+c.dataset.i];t.pls=(t.pls||[]).filter(x=>x!==n);if(c.checked)t.pls.push(n);saveMeta(t);renderLib()});
+  const moveTo=n=>{const from=plSel;t.pls=[...new Set([...(t.pls||[]).filter(x=>x!==from),n])];saveMeta(t);$('#sheetBg').hidden=true;renderLib();$('#libBanner').hidden=true;alertBox('Перенесено из «'+from+'» в «'+n+'»')};
+  $('#sheet').querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>moveTo(b.dataset.mv));
+  const mn=$('#mvNew');if(mn)mn.onclick=()=>nameSheet('Новый плейлист','',n=>{if(!plists.includes(n))plists.push(n);savePl();moveTo(n)});
   $('#plAdd').onclick=()=>nameSheet('Новый плейлист','',n=>{if(!plists.includes(n))plists.push(n);savePl();t.pls=[...new Set([...(t.pls||[]),n])];saveMeta(t);renderLib();plSheet(t)});
   $('#sClose').onclick=()=>{$('#sheetBg').hidden=true;renderLib()}}
 $('#plRen').onclick=()=>{const old=plSel;if(!old)return;nameSheet('Переименовать плейлист',old,n=>{if(n===old)return;plists=plists.map(x=>x===old?n:x).filter((x,i,a)=>a.indexOf(x)===i);
@@ -531,6 +547,18 @@ async function playWindow(){if(!chosenBuf)return;stopWin();player.pause();playin
   const st=a.currentTime+.08,s=a.createBufferSource(),g=a.createGain(),L=tLen();s.buffer=chosenBuf;g.gain.value=musicVol/100;s.connect(g).connect(a.destination);winGain=g;winT0=st;s.start(st,musicStart,L);
   if(o){const ps=o.pieces,P=plan(ps);ps.forEach((p,i)=>{const l=pieceSources(a,a.destination,p,st+P.T[i],true,i?P.D:.04,i<ps.length-1?P.D:.04,P.pre[i],P.post[i]);winParts.push(...l);winLv[p.key]=l.lv})}
   s.onended=()=>{if(winSrc===s){stopWin();drawWave()}};winSrc=s;$('#playWin').textContent='❚❚ Стоп';loop()}
+function wavOf(buf,from,dur){const sr=buf.sampleRate,ch=Math.min(2,buf.numberOfChannels),a=Math.max(0,Math.floor(from*sr)),n=Math.max(0,Math.min(buf.length-a,Math.floor(dur*sr)));
+  const dv=new DataView(new ArrayBuffer(44+n*ch*2)),w=(o,t)=>{for(let i=0;i<t.length;i++)dv.setUint8(o+i,t.charCodeAt(i))};
+  w(0,'RIFF');dv.setUint32(4,36+n*ch*2,true);w(8,'WAVE');w(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,ch,true);dv.setUint32(24,sr,true);dv.setUint32(28,sr*ch*2,true);dv.setUint16(32,ch*2,true);dv.setUint16(34,16,true);w(36,'data');dv.setUint32(40,n*ch*2,true);
+  const cs=[...Array(ch)].map((_,c)=>buf.getChannelData(c));let o=44;for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const v=Math.max(-1,Math.min(1,cs[c][a+i]));dv.setInt16(o,v<0?v*32768:v*32767,true);o+=2}
+  return new Blob([dv.buffer],{type:'audio/wav'})}
+$('#cutWin').onclick=async()=>{const t=tracks.find(x=>x.id===chosenId);if(!chosenBuf||!t)return;const L=Math.min(tLen(),chosenBuf.duration-musicStart);
+  const name=t.name.replace(/\.[^.]+$/,'')+' ('+fmtT(musicStart).replace(':','.')+'–'+fmtT(musicStart+L).replace(':','.')+').wav',blob=wavOf(chosenBuf,musicStart,L);
+  if(!await saveFile(name,blob))return;
+  const PL='Заготовки';if(!plists.includes(PL)){plists.push(PL);savePl()}
+  const ex=tracks.find(x=>x.name===name&&x.blob.size===blob.size);
+  if(ex){if(!(ex.pls||[]).includes(PL)){ex.pls=[...(ex.pls||[]),PL];await saveMeta(ex)}}else await putTrack(name,'audio/wav',blob,[PL]);
+  await loadTracks();$('#libBanner').hidden=true;alertBox('Кусок сохранён: выбери «Сохранить в Файлы». Он также добавлен в плейлист «Заготовки»')};
 $('#undoWin').onclick=()=>{if(!undoStack.length)return;musicStart=undoStack.pop();updUndo();saveTarget();drawWave();if(winSrc){stopWin();playWindow()}};
 $('#playWin').onclick=()=>{if(winSrc)stopWin();else playWindow()};
 $('#mv').oninput=e=>{musicVol=+e.target.value;$('#mvVal').textContent=musicVol+'%';if(winGain)winGain.gain.value=musicVol/100;saveTarget()};
@@ -558,14 +586,15 @@ function readZip(buf){
   return out;
 }
 async function saveLibrary(){
-  if(!tracks.length){flash('Библиотека пуста');return}
+  if(!tracks.length&&!plists.length){flash('Библиотека пуста');return}
   const man=[],entries=[];
   for(let i=0;i<tracks.length;i++){const t=tracks[i],fn='track'+i;man.push({name:t.name,type:t.type,file:fn,pls:t.pls||[]});entries.push({name:fn,data:new Uint8Array(await t.blob.arrayBuffer())})}
-  entries.unshift({name:'library.json',data:new TextEncoder().encode(JSON.stringify(man))});
+  entries.unshift({name:'library.json',data:new TextEncoder().encode(JSON.stringify(man))},{name:'playlists.json',data:new TextEncoder().encode(JSON.stringify(plists))});
   await saveFile('Музыкальная библиотека.zip',await makeZip(entries));
 }
 $('#loadLib').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const z=readZip(await f.arrayBuffer()),man=JSON.parse(new TextDecoder().decode(z['library.json']));let added=0;
+    if(z['playlists.json']){try{const pl=JSON.parse(new TextDecoder().decode(z['playlists.json']));if(Array.isArray(pl)){pl.forEach(n=>{if(typeof n==='string'&&n&&!plists.includes(n))plists.push(n)});savePl()}}catch(e){}}
     for(const m of man){const ex=tracks.find(t=>t.name===m.name&&t.blob.size===z[m.file].length);if(ex){if(m.pls&&m.pls.length){ex.pls=[...new Set([...(ex.pls||[]),...m.pls])];await saveMeta(ex)}continue}await putTrack(m.name,m.type,new Blob([z[m.file]],{type:m.type}),m.pls||[]);added++}
     await loadTracks();flash('Загружено треков: '+added)}catch(err){flash('Это не файл библиотеки')}};
 
@@ -603,7 +632,7 @@ async function renderRealtime(pieces,onProg,mm,mbuf){
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   draw(vids[0],files[pieces[0].fid].mirror);
   return new Promise(res=>{
-    let started=false;const on=Array(n).fill(false),off=Array(n).fill(false);
+    let started=false,snapped=false;const on=Array(n).fill(false),off=Array(n).fill(false);
     const warm=k=>{if(k>=n)return;setTimeout(async()=>{if(on[k])return;const v=vids[k];try{await v.play();await new Promise(r=>setTimeout(r,200))}catch(e){}if(on[k])return;v.pause();v.currentTime=pieces[k].start-P.pre[k]+0.01},400)};
     rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());res(new Blob(chunks,{type:rec.mimeType||mime||'video/mp4'}))};
     const tick=()=>{const t=a.currentTime-t0;
@@ -616,13 +645,14 @@ async function renderRealtime(pieces,onProg,mm,mbuf){
           let x=1;if(k>0&&D>0)x=Math.max(0,Math.min(1,(t-fS[k])/D));
           g.globalAlpha=first?1:x*x*(3-2*x);draw(vids[k],files[pieces[k].fid].mirror);first=false}
         else if(t>=eAt[k]&&on[k]&&!off[k]){off[k]=true;vids[k].pause()}}
-      g.globalAlpha=1;onProg(t/total);requestAnimationFrame(tick)};
+      g.globalAlpha=1;if(!snapped&&t>0.5){snapped=true;lastThumb=snap(cv)}onProg(t/total);requestAnimationFrame(tick)};
     requestAnimationFrame(tick);
   });
 }
 
 /* ---------- покадровая сборка: каждый кадр ровно через 1/24 с, без пропусков и повторов ---------- */
-const FPS=24;let usedRT=false;
+const FPS=24;let usedRT=false,lastThumb='';
+function snap(cv){try{const c=document.createElement('canvas'),w=180;c.width=w;c.height=Math.round(w*cv.height/cv.width);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}catch(e){return ''}}
 const canOffline=()=>!!(window.VideoDecoder&&window.MP4Box&&window.VideoEncoder&&window.AudioEncoder&&window.AudioData&&window.VideoFrame&&window.Mp4Muxer&&(window.OfflineAudioContext||window.webkitOfflineAudioContext));
 async function pickCodec(w,h){for(const c of ['avc1.640033','avc1.640028','avc1.4d0033','avc1.4d0028','avc1.42e033','avc1.42e028']){
   try{const r=await VideoEncoder.isConfigSupported({codec:c,width:w,height:h,bitrate:16e6,framerate:FPS});if(r&&r.supported)return c}catch(e){}}return null}
@@ -682,7 +712,7 @@ async function renderOffline(pieces,onProg,mm,mbuf){
       const v=await rd[k].at(Math.max(0,p.start+(t-T[k])));
       let x=1;if(k>0&&D>0)x=Math.max(0,Math.min(1,(t-fS[k])/D));
       g.globalAlpha=first?1:x*x*(3-2*x);draw(v,files[p.fid].mirror);first=false}
-    g.globalAlpha=1;
+    g.globalAlpha=1;if(f===Math.min(N-1,12))lastThumb=snap(cv);
     const fr=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});ve.encode(fr,{keyFrame:f%(FPS*2)===0});fr.close();
     while(ve.encodeQueueSize>3)await new Promise(r=>setTimeout(r,4));
     onProg(f/N*0.97)}
@@ -698,34 +728,44 @@ async function renderOffline(pieces,onProg,mm,mbuf){
   muxer.finalize();onProg(1);
   return new Blob([muxer.target.buffer],{type:'video/mp4'})}
 
+let odb=null;
+function outDb(){return odb||(odb=new Promise((res,rej)=>{try{const r=indexedDB.open('montazh-out',1);r.onupgradeneeded=()=>r.result.createObjectStore('res',{keyPath:'name'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))}
+async function otx(mode,fn){const d=await outDb();return new Promise((res,rej)=>{const t=d.transaction('res',mode),s=t.objectStore('res');const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)})}
+async function keepResult(r){try{await otx('readwrite',s=>s.put({name:r.name,blob:r.blob,thumb:r.thumb,ord:r.ord}));const back=await otx('readonly',s=>s.get(r.name));if(back&&back.blob)r.blob=back.blob}catch(e){}return r}
+async function loadResults(){try{const all=await otx('readonly',s=>s.getAll())||[];if(!all.length||results.length)return;all.sort((a,b)=>a.ord-b.ord);results=all.map(x=>({name:x.name,blob:x.blob,thumb:x.thumb||'',ord:x.ord,checked:true}));renderResults()}catch(e){}}
 $('#renderAll').onclick=async()=>{
   const outs=allOutputs().filter(o=>o.pieces.every(p=>files[p.fid].dur>0));
   if(!outs.length){flash('Сначала выбери видео');return}
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){flash('Этот браузер не умеет записывать видео. Обнови iOS или открой в Safari.');return}
   stopWin();player.pause();playingId=null;renderLib();
   const btn=$('#renderAll');btn.disabled=true;$('#prog').hidden=false;
-  results.forEach(r=>URL.revokeObjectURL(r.url));results=[];renderResults();usedRT=false;
+  results=[];renderResults();usedRT=false;try{await otx('readwrite',s=>s.clear())}catch(e){}
   const ext=canOffline()||!(mime||'video/mp4').includes('webm')?'mp4':'webm';
   for(let n=0;n<outs.length;n++){const o=outs[n],name=`Ролик ${o.ri+1}-${o.oi+1}.${ext}`;
     const mm=musOf(outKey(o)),mbuf=await getBuf(mm.id);
     const blob=await renderOutput(o.pieces,f=>{$('#progBar').style.width=((n+Math.min(1,f))/outs.length*100)+'%';$('#progTxt').textContent=`Собираю ролик ${n+1} из ${outs.length}`},mm,mbuf);
-    results.push({name,blob,url:URL.createObjectURL(blob),checked:true});renderResults()}
+    const r=await keepResult({name,blob,thumb:lastThumb,ord:n,checked:true});lastThumb='';results.push(r);renderResults()}
   $('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length+(usedRT?'. Собрано в реальном времени: этот браузер не умеет покадровую сборку, кадры могут дёргаться.':'');btn.disabled=false;
 };
 function renderResults(){
   $('#resHead').hidden=!results.length;
-  $('#results').innerHTML=results.map((r,i)=>`<div class="res"><video src="${r.url}" controls playsinline preload="metadata"></video><label><input type="checkbox" data-i="${i}"${r.checked?' checked':''}>${esc(r.name.replace(/\.\w+$/,''))}</label></div>`).join('');
+  $('#results').innerHTML=results.map((r,i)=>`<div class="res"><button class="rv" data-v="${i}" aria-label="Посмотреть"${r.thumb?` style="background-image:url(${r.thumb})"`:''}></button><label><input type="checkbox" data-i="${i}"${r.checked?' checked':''}>${esc(r.name.replace(/\.\w+$/,''))}</label></div>`).join('');
   $('#results').querySelectorAll('input').forEach(c=>c.onchange=()=>{results[+c.dataset.i].checked=c.checked;syncAll()});syncAll();
+  $('#results').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{const r=results[+b.dataset.v],u=URL.createObjectURL(r.blob);openPlayer(r.name.replace(/\.\w+$/,''),'Готовый ролик',u,false,()=>URL.revokeObjectURL(u))});
 }
-function syncAll(){$('#checkAll').checked=results.length>0&&results.every(r=>r.checked)}
+const BATCH=10;
+function syncAll(){$('#checkAll').checked=results.length>0&&results.every(r=>r.checked);const n=results.filter(r=>r.checked).length;$('#saveSel').textContent=n>BATCH?`Сохранить следующие ${BATCH} из ${n}`:'Сохранить отмеченные в галерею'}
 $('#checkAll').onchange=e=>{results.forEach(r=>r.checked=e.target.checked);renderResults()};
 $('#saveSel').onclick=async()=>{const sel=results.filter(r=>r.checked);if(!sel.length){flash('Отметь хотя бы один ролик');return}
-  try{const fl=sel.map(r=>new File([r.blob],r.name,{type:r.blob.type||'video/mp4'}));
-    if(navigator.canShare&&navigator.canShare({files:fl})){await navigator.share({files:fl});flash('Готово. В меню выбери «Сохранить видео», и ролики уйдут в галерею.');return}}
+  const part=sel.slice(0,BATCH);
+  const done=()=>{part.forEach(r=>r.checked=false);renderResults();const left=results.filter(r=>r.checked).length;
+    flash(left?`Отправлено роликов: ${part.length}. Осталось отмеченных: ${left}, нажми кнопку ещё раз.`:'Готово. В меню выбери «Сохранить видео», и ролики уйдут в галерею.')};
+  try{const fl=part.map(r=>new File([r.blob],r.name,{type:r.blob.type||'video/mp4'}));
+    if(navigator.canShare&&navigator.canShare({files:fl})){await navigator.share({files:fl});done();return}}
   catch(err){if(err&&err.name==='AbortError')return}
-  let ok=0;for(const r of sel){if(await saveFile(r.name,r.blob))ok++}flash(`Сохранено роликов: ${ok} из ${sel.length}`)};
+  let ok=0;for(const r of part){if(await saveFile(r.name,r.blob))ok++}if(ok)done();else flash('Не удалось сохранить')};
 
-loadTracks();
+loadTracks();loadResults();
 }
 </script>
 </body>
