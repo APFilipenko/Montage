@@ -743,7 +743,7 @@ $('#renderAll').onclick=async()=>{
     const mm=musOf(outKey(o)),mbuf=await getBuf(mm.id);
     const blob=await renderOutput(o.pieces,f=>{$('#progBar').style.width=((n+Math.min(1,f))/outs.length*100)+'%';$('#progTxt').textContent=`Собираю ролик ${n+1} из ${outs.length}`},mm,mbuf);
     results.push({name,blob,thumb:lastThumb,ord:n,checked:true});lastThumb='';renderResults()}
-  $('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length+(usedRT?'. Собрано в реальном времени: этот браузер не умеет покадровую сборку, кадры могут дёргаться.':'');btn.disabled=false;
+  freeMem();$('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length+(usedRT?'. Собрано в реальном времени: этот браузер не умеет покадровую сборку, кадры могут дёргаться.':'');btn.disabled=false;
 };
 function renderResults(){
   $('#resHead').hidden=!results.length;
@@ -754,7 +754,9 @@ function renderResults(){
 const BATCH=10;
 function syncAll(){$('#checkAll').checked=results.length>0&&results.every(r=>r.checked);const n=results.filter(r=>r.checked).length;$('#saveSel').textContent=n>BATCH?`Сохранить следующие ${BATCH} из ${n}`:'Сохранить отмеченные в галерею'}
 $('#checkAll').onchange=e=>{results.forEach(r=>r.checked=e.target.checked);renderResults()};
-$('#saveSel').onclick=async()=>{const sel=results.filter(r=>r.checked);if(!sel.length){flash('Отметь хотя бы один ролик');return}
+function freeMem(){try{stopWin();stopPreview();player.pause();if(playingId!==null){playingId=null;renderLib()}if(player.src){URL.revokeObjectURL(player.src);player.removeAttribute('src');try{player.load()}catch(e){}}}catch(e){}
+  for(const k in audioBufs)delete audioBufs[k];for(const k in bufs)if(String(k)!==String(chosenId))delete bufs[k]}
+$('#saveSel').onclick=async()=>{const sel=results.filter(r=>r.checked);if(!sel.length){flash('Отметь хотя бы один ролик');return}freeMem();
   const part=sel.slice(0,BATCH);
   const done=()=>{part.forEach(r=>r.checked=false);renderResults();const left=results.filter(r=>r.checked).length;
     flash(left?`Отправлено роликов: ${part.length}. Осталось отмеченных: ${left}, нажми кнопку ещё раз.`:'Готово. В меню выбери «Сохранить видео», и ролики уйдут в галерею.')};
