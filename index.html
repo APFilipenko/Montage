@@ -213,7 +213,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 <div class="prog" id="prog" hidden><div class="bar"><i id="progBar"></i></div><span id="progTxt"></span></div>
 <p class="hint">Ролики собираются кадр за кадром, поэтому пока идёт монтаж, не сворачивай страницу и не гаси экран.</p>
 <div class="reshead" id="resHead" hidden><label><input type="checkbox" id="checkAll">Выбрать все</label><button class="btn primary sm" id="saveSel">Сохранить отмеченные в галерею</button></div>
-<p class="hint" id="saveHint">Ролики сохраняются по 10 за раз, чтобы телефону хватило памяти. При сохранении откроется меню «Поделиться»: нажми «Сохранить видео», и все отмеченные ролики уйдут в галерею.</p>
+<p class="hint" id="saveHint">Ролики сохраняются по 10 за раз. При сохранении откроется меню «Поделиться»: нажми «Сохранить видео», и все отмеченные ролики уйдут в галерею.</p>
 <div class="msg" id="saveMsg" hidden></div>
 <div class="results" id="results"></div>
 </section>
@@ -239,7 +239,10 @@ let results=[],audioBufs={},ac=null,dl=null;
 const MUSIC_FADE=1;
 
 try{window.claude?.use?.('downloads').then(x=>{dl=x}).catch(()=>{})}catch(e){}
-function AC(){if(!ac){const C=window.AudioContext||window.webkitAudioContext;ac=new C()}if(ac.state==='suspended')ac.resume();return ac}
+function AC(){if(!ac||ac.state==='closed'){const C=window.AudioContext||window.webkitAudioContext;ac=new C()}if(ac.state!=='running'){try{ac.resume().catch(()=>{})}catch(e){}}return ac}
+async function AREADY(){const w=ms=>new Promise(r=>setTimeout(r,ms));let a=AC();if(a.state!=='running')await Promise.race([a.resume().catch(()=>{}),w(500)]);
+  if(a.state!=='running'){try{a.close()}catch(e){}ac=null;a=AC();await Promise.race([a.resume().catch(()=>{}),w(500)])}return a}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ac&&ac.state!=='running'){try{ac.resume().catch(()=>{})}catch(e){}}});
 function decode(buf){const a=AC();return new Promise((res,rej)=>{const p=a.decodeAudioData(buf,res,rej);if(p&&p.then)p.then(res,rej)})}
 
 /* ---------- видео ---------- */
@@ -414,7 +417,7 @@ function copySound(src,dst){if(src===dst)return;const c=C(src),t=C(dst),sp=piece
   stopPreview();renderPieces()}
 function stopPreview(){prev.forEach(s=>{try{s.stop()}catch(e){}});prev=[];clearTimeout(prevTimer);prevKey=null;markPlaying();const b=$('#sPlay');if(b)b.textContent='▶ Прослушать кусочек'}
 async function playPreview(p){stopPreview();stopWin();player.pause();if(playingId!==null){playingId=null;renderLib()}
-  prevKey=p.key;markPlaying();let b=$('#sPlay');if(b)b.textContent='Загружаю звук…';const a=AC();await a.resume();await preload([p]);
+  prevKey=p.key;markPlaying();let b=$('#sPlay');if(b)b.textContent='Загружаю звук…';const a=await AREADY();await preload([p]);
   if(prevKey!==p.key)return;
   prev=pieceSources(a,a.destination,p,a.currentTime+.05,true);b=$('#sPlay');
   if(!Object.keys(prev.lv||{}).length){stopPreview();const m=$('#sMsg');if(m&&!$('#sheetBg').hidden){m.hidden=false;m.textContent='У этого кусочка сейчас нет звука'}else pMsg('У этого кусочка сейчас нет звука');return}
@@ -542,7 +545,7 @@ function renderPieceVols(){const box=$('#pieceVols'),outs=selOuts();if(!winSrc)$
     return `<div class="field"><div class="lab">Часть ${i+1} (${ps.map(p=>p.label).join(', ')}) <span id="pv_${i}">${v}%</span></div><input type="range" min="0" max="100" step="5" value="${v}" data-pi="${i}"></div>`}).join('');
   box.querySelectorAll('[data-pi]').forEach(r=>{const ps=parts[+r.dataset.pi];r.oninput=()=>{const v=+r.value;$('#pv_'+r.dataset.pi).textContent=v+'%';
     ps.forEach(p=>{const pp=effProp(p.key);C(p.key)[pp]=v;const g=winLv[p.key]&&winLv[p.key][pp];if(g)g.gain.value=v/100})};r.onchange=()=>renderPieces()})}
-async function playWindow(){if(!chosenBuf)return;stopWin();player.pause();playingId=null;renderLib();const a=AC();await a.resume();
+async function playWindow(){if(!chosenBuf)return;stopWin();player.pause();playingId=null;renderLib();const a=await AREADY();
   const o=curOut();if(o){$('#playWin').textContent='Загружаю звук…';await preload(o.pieces)}
   const st=a.currentTime+.08,s=a.createBufferSource(),g=a.createGain(),L=tLen();s.buffer=chosenBuf;g.gain.value=musicVol/100;s.connect(g).connect(a.destination);winGain=g;winT0=st;s.start(st,musicStart,L);
   if(o){const ps=o.pieces,P=plan(ps);ps.forEach((p,i)=>{const l=pieceSources(a,a.destination,p,st+P.T[i],true,i?P.D:.04,i<ps.length-1?P.D:.04,P.pre[i],P.post[i]);winParts.push(...l);winLv[p.key]=l.lv})}
@@ -616,7 +619,7 @@ const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9
 async function audioOf(fid){if(fid in audioBufs)return audioBufs[fid];try{audioBufs[fid]=await decode(await files[fid].file.arrayBuffer())}catch(e){audioBufs[fid]=null}return audioBufs[fid]}
 
 async function renderRealtime(pieces,onProg,mm,mbuf){
-  const a=AC();await a.resume();const P=plan(pieces),T=P.T,D=P.D,total=P.total,n=pieces.length;
+  const a=await AREADY();const P=plan(pieces),T=P.T,D=P.D,total=P.total,n=pieces.length;
   const sAt=pieces.map((p,k)=>T[k]-P.pre[k]),eAt=pieces.map((p,k)=>T[k]+p.len+P.post[k]),fS=pieces.map((p,k)=>P.pre[k]?T[k]-P.pre[k]:T[k]);
   for(let k=0;k<n;k++){const v=vids[k],p=pieces[k];if(v.src!==files[p.fid].url){v.src=files[p.fid].url;await once(v,'loadedmetadata')}v.pause();v.currentTime=p.start-P.pre[k]+0.01;await once(v,'seeked',5000)}
   let vw=vids[0].videoWidth||1080,vh=vids[0].videoHeight||1920;const kk=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*kk/2)*2;vh=Math.round(vh*kk/2)*2;
@@ -728,23 +731,18 @@ async function renderOffline(pieces,onProg,mm,mbuf){
   muxer.finalize();onProg(1);
   return new Blob([muxer.target.buffer],{type:'video/mp4'})}
 
-let odb=null;
-function outDb(){return odb||(odb=new Promise((res,rej)=>{try{const r=indexedDB.open('montazh-out',1);r.onupgradeneeded=()=>r.result.createObjectStore('res',{keyPath:'name'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))}
-async function otx(mode,fn){const d=await outDb();return new Promise((res,rej)=>{const t=d.transaction('res',mode),s=t.objectStore('res');const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)})}
-async function keepResult(r){try{await otx('readwrite',s=>s.put({name:r.name,blob:r.blob,thumb:r.thumb,ord:r.ord}));const back=await otx('readonly',s=>s.get(r.name));if(back&&back.blob)r.blob=back.blob}catch(e){}return r}
-async function loadResults(){try{const all=await otx('readonly',s=>s.getAll())||[];if(!all.length||results.length)return;all.sort((a,b)=>a.ord-b.ord);results=all.map(x=>({name:x.name,blob:x.blob,thumb:x.thumb||'',ord:x.ord,checked:true}));renderResults()}catch(e){}}
 $('#renderAll').onclick=async()=>{
   const outs=allOutputs().filter(o=>o.pieces.every(p=>files[p.fid].dur>0));
   if(!outs.length){flash('Сначала выбери видео');return}
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){flash('Этот браузер не умеет записывать видео. Обнови iOS или открой в Safari.');return}
   stopWin();player.pause();playingId=null;renderLib();
   const btn=$('#renderAll');btn.disabled=true;$('#prog').hidden=false;
-  results=[];renderResults();usedRT=false;try{await otx('readwrite',s=>s.clear())}catch(e){}
+  results=[];renderResults();usedRT=false;
   const ext=canOffline()||!(mime||'video/mp4').includes('webm')?'mp4':'webm';
   for(let n=0;n<outs.length;n++){const o=outs[n],name=`Ролик ${o.ri+1}-${o.oi+1}.${ext}`;
     const mm=musOf(outKey(o)),mbuf=await getBuf(mm.id);
     const blob=await renderOutput(o.pieces,f=>{$('#progBar').style.width=((n+Math.min(1,f))/outs.length*100)+'%';$('#progTxt').textContent=`Собираю ролик ${n+1} из ${outs.length}`},mm,mbuf);
-    const r=await keepResult({name,blob,thumb:lastThumb,ord:n,checked:true});lastThumb='';results.push(r);renderResults()}
+    results.push({name,blob,thumb:lastThumb,ord:n,checked:true});lastThumb='';renderResults()}
   $('#progBar').style.width='100%';$('#progTxt').textContent='Готово: роликов '+results.length+(usedRT?'. Собрано в реальном времени: этот браузер не умеет покадровую сборку, кадры могут дёргаться.':'');btn.disabled=false;
 };
 function renderResults(){
@@ -765,7 +763,8 @@ $('#saveSel').onclick=async()=>{const sel=results.filter(r=>r.checked);if(!sel.l
   catch(err){if(err&&err.name==='AbortError')return}
   let ok=0;for(const r of part){if(await saveFile(r.name,r.blob))ok++}if(ok)done();else flash('Не удалось сохранить')};
 
-loadTracks();loadResults();
+loadTracks();
+try{indexedDB.deleteDatabase('montazh-out')}catch(e){}
 }
 </script>
 </body>
