@@ -661,7 +661,7 @@ async function pickCodec(w,h){for(const c of ['avc1.640033','avc1.640028','avc1.
   try{const r=await VideoEncoder.isConfigSupported({codec:c,width:w,height:h,bitrate:16e6,framerate:FPS});if(r&&r.supported)return c}catch(e){}}return null}
 function avcDesc(mp,track){const trak=mp.getTrackById(track.id);for(const e of trak.mdia.minf.stbl.stsd.entries){const b=e.avcC||e.hvcC||e.vpcC||e.av1C;
   if(b){const st=new DataStream(undefined,0,DataStream.BIG_ENDIAN);b.write(st);return new Uint8Array(st.buffer,8)}}return undefined}
-async function demux(f){if(f.dmx)return f.dmx;const buf=await f.file.arrayBuffer();buf.fileStart=0;
+async function demux(f){const buf=await f.file.arrayBuffer();buf.fileStart=0;
   const dm=await new Promise((res,rej)=>{const mp=MP4Box.createFile(),samples=[];let vt=null;
     mp.onError=e=>rej(new Error(String(e)));
     mp.onReady=i=>{vt=i.videoTracks[0];if(!vt){rej(new Error('no video'));return}mp.setExtractionOptions(vt.id,null,{nbSamples:200});mp.start()};
@@ -670,7 +670,7 @@ async function demux(f){if(f.dmx)return f.dmx;const buf=await f.file.arrayBuffer
     if(!vt){rej(new Error('not mp4'));return}
     const off=samples.reduce((m,x)=>Math.min(m,x.cts),Infinity);
     res({codec:vt.codec,w:vt.video.width,h:vt.video.height,desc:avcDesc(mp,vt),samples,ts:vt.timescale,off:isFinite(off)?off:0})});
-  f.dmx=dm;return dm}
+  return dm}
 function reader(dm,t0){const S=dm.samples,ts=dm.ts,off=dm.off||0;let i=0;
   const q=[];let err=null,fed=false,done=false;
   const dec=new VideoDecoder({output:fr=>{q.push(fr);q.sort((a,b)=>a.timestamp-b.timestamp)},error:e=>{err=e}});
@@ -690,7 +690,7 @@ async function renderOutput(pieces,onProg,mm,mbuf){
   usedRT=true;return renderRealtime(pieces,onProg,mm,mbuf)}
 async function renderOffline(pieces,onProg,mm,mbuf){
   const P=plan(pieces),T=P.T,D=P.D,total=P.total,n=pieces.length,N=Math.max(1,Math.round(total*FPS));
-  const dms=[];for(const p of pieces)dms.push(await demux(files[p.fid]));
+  const dms=[],cache={};for(const p of pieces)dms.push(cache[p.fid]||(cache[p.fid]=await demux(files[p.fid])));
   let vw=dms[0].w||1080,vh=dms[0].h||1920;const kk=Math.min(1,1920/Math.max(vw,vh));vw=Math.round(vw*kk/2)*2;vh=Math.round(vh*kk/2)*2;
   const codec=await pickCodec(vw,vh);if(!codec)return null;
   // звук: заранее сводим весь ролик
